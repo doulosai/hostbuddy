@@ -49,8 +49,8 @@ export default async function handler(
     console.log(`[Webhook] Done: ${acted} acted, ${skipped} skipped`);
     res.status(200).json({ status: "ok", acted, skipped });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error("[Webhook] Error:", msg);
-    res.status(200).json({ status: "error", message: msg });
+    // Errors can carry guest thread text or upstream response bodies; keep them server-side.
+    console.error("[Webhook] Error:", err);
+    res.status(200).json({ status: "error", message: "Failed to process action items" });
   }
 }

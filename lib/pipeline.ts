@@ -8,7 +8,7 @@ import { sendSMS, sendUrgentCallSMS } from "./quo";
 import { createTask } from "./asana";
 import { saveIssue, savePendingCheckInOut } from "./db";
 import { TEAM, PROPERTIES, STR_TASKS_PROJECT_GID, STR_TASKS_JORDAN_SECTION_GID, JORDAN_USER_GID } from "./team";
-import type { HostbuddyActionItem, HostbuddyPayload, PipelineResult } from "./types";
+import type { Decision, HostbuddyActionItem, HostbuddyPayload, PipelineResult } from "./types";
 import { randomUUID } from "crypto";
 
 // Categories that should SMS Ryan/Amanda
@@ -89,7 +89,7 @@ async function processActionItem(
       task_created: false,
       asana_task_id: null,
       asana_task_url: null,
-      claude_reasoning: decision.reasoning,
+      claude_reasoning: storedReasoning(decision),
       conversation_length: messages.length,
       notified_contact: null,
     });
@@ -187,13 +187,13 @@ async function processActionItem(
     reservation_id: actionItem.reservation_id,
     category: actionItem.category,
     action_item: actionItem.item,
-    guest_requested_visit: decision.guest_requesting_visit,
-    task_type: decision.task_type,
+    guest_requested_visit: decision.guest_requesting_visit === true,
+    task_type: storedTaskType(decision),
     sms_sent: smsSent,
     task_created: taskCreated,
     asana_task_id: taskId,
     asana_task_url: taskUrl,
-    claude_reasoning: decision.reasoning,
+    claude_reasoning: storedReasoning(decision),
     conversation_length: messages.length,
     notified_contact: notifiedContact,
   });
@@ -206,6 +206,24 @@ async function processActionItem(
   });
 
   return result;
+}
+
+// Issue records are served by the unauthenticated /api/issues feed, and the model's
+// free text can quote the guest thread, so only server-chosen values are stored.
+function storedTaskType(decision: Decision): "urgent" | "next_clean" | "none" {
+  return decision.task_type === "urgent" || decision.task_type === "next_clean"
+    ? decision.task_type
+    : "none";
+}
+
+function storedReasoning(decision: Decision): string {
+  if (decision.guest_requesting_visit === true) {
+    return "Guest asked for someone to come out — urgent visit.";
+  }
+  if (decision.issue_needs_attention === true) {
+    return "Guest reported an issue without asking for a visit — fix at next clean.";
+  }
+  return "Not an actionable issue — no action needed.";
 }
 
 /** Detect if an action item is an early check-in or late checkout request */
