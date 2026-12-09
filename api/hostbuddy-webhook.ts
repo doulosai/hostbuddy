@@ -2,10 +2,14 @@
  * api/hostbuddy-webhook.ts
  *
  * Receives POST requests from HostbuddyAI action item webhooks.
+ *
+ * Requests must carry `x-hostbuddy-signature`: the lowercase hex
+ * HMAC-SHA256 of the request body keyed with HOSTBUDDY_WEBHOOK_SECRET.
  */
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { processWebhook } from "../lib/pipeline";
+import { rawBodyText, verifyHmacSignature } from "../lib/auth";
 import type { HostbuddyPayload } from "../lib/types";
 
 function validatePayload(body: unknown): body is HostbuddyPayload {
@@ -28,9 +32,19 @@ export default async function handler(
     return;
   }
 
+  const raw = rawBodyText(req.body);
+  if (
+    raw === null ||
+    !verifyHmacSignature(raw, req.headers?.["x-hostbuddy-signature"], "HOSTBUDDY_WEBHOOK_SECRET")
+  ) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  // Parse the verified text so the payload acted on is exactly what was signed.
   let payload: unknown;
   try {
-    payload = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+    payload = JSON.parse(raw);
   } catch {
     res.status(400).json({ error: "Invalid JSON body" });
     return;

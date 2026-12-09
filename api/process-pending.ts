@@ -10,6 +10,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getPendingCheckInOuts, markCheckInOutProcessed } from "../lib/db";
 import { processCheckInOut } from "../lib/checkinout";
+import { verifySharedSecret } from "../lib/auth";
 
 export default async function handler(
   req: VercelRequest,
@@ -20,9 +21,7 @@ export default async function handler(
     return;
   }
 
-  // Simple secret to prevent unauthorized calls
-  const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) {
+  if (!verifySharedSecret(req.headers["x-cron-secret"], "CRON_SECRET")) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
