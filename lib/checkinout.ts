@@ -8,6 +8,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  getPaymentRequestUrl,
   getReservationDetails,
   hasSameDayTurnover,
   sendGuestMessage,
@@ -17,6 +18,7 @@ import { sendSMS } from "./quo";
 import { TEAM, PROPERTIES } from "./team";
 import { resolvePropertyId } from "./pipeline";
 import { markCheckInOutProcessed, updatePendingFee } from "./db";
+import { smsLabel, propertyLabel } from "./sms-safe";
 import type { PendingCheckInOut } from "./types";
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -76,7 +78,7 @@ async function handleEarlyCheckin(
     if (housekeeper?.phone) {
       await sendSMS(
         housekeeper.phone,
-        `*AI Msg* Hi! The guest at ${pending.property_alias} is requesting early check-in. We told them we have a same-day checkout and made no promises, but please let us know when you finish and we'll send them right in. Thank you!`
+        `*AI Msg* Hi! The guest at ${staffPropertyLabel(pending)} is requesting early check-in. We told them we have a same-day checkout and made no promises, but please let us know when you finish and we'll send them right in. Thank you!`
       );
     }
 
@@ -98,7 +100,7 @@ async function handleEarlyCheckin(
   if (housekeeper?.phone) {
     await sendSMS(
       housekeeper.phone,
-      `*AI Msg* Hi! ${pending.guest_name} at ${pending.property_alias} is requesting early check-in.${timeNote} Is the property ready now, or what time do you estimate it'll be ready? Please reply with a time or "ready now".`
+      `*AI Msg* Hi! ${staffGuestLabel(pending)} at ${staffPropertyLabel(pending)} is requesting early check-in.${timeNote} Is the property ready now, or what time do you estimate it'll be ready? Please reply with a time or "ready now".`
     );
   }
 
@@ -150,12 +152,18 @@ async function handleLateCheckout(
   );
 
   if (housekeeper?.phone) {
-    await sendSMS(housekeeper.phone, `*AI Msg* Heads up — ${pending.property_alias} checkout moved to ${formatTime(requestedTime)} (${pending.guest_name}).`);
+    await sendSMS(housekeeper.phone, `*AI Msg* Heads up — ${staffPropertyLabel(pending)} checkout moved to ${formatTime(requestedTime)} (${staffGuestLabel(pending)}).`);
   }
 
+  const paymentUrl = getPaymentRequestUrl(
+    pending.reservation_id,
+    reservation.platform,
+    reservation.airbnb_code,
+    reservation.platform_reservation_id
+  );
   await sendSMS(
     BUSINESS_PHONE,
-    `*AI Msg* Late checkout approved for ${pending.guest_name} at ${pending.property_alias} — ${formatTime(requestedTime)} (${hoursLate}hr${hoursLate > 1 ? "s" : ""}, $${fee}). Send payment request: https://www.airbnb.com/hosting/stay/${pending.reservation_id}`
+    `*AI Msg* Late checkout approved for ${staffGuestLabel(pending)} at ${staffPropertyLabel(pending)} — ${formatTime(requestedTime)} (${hoursLate}hr${hoursLate > 1 ? "s" : ""}, $${fee}). Send payment request: ${paymentUrl}`
   );
 
   console.log(`[CheckInOut] Late checkout processed — ${requestedTime}, fee: $${fee}`);
@@ -248,10 +256,17 @@ Respond ONLY with valid JSON:
 
   if (fee > 0) {
     const reservationDetails = await import("./hospitable").then(h => h.getReservationDetails(pending.reservation_id));
-    const airbnbCode = reservationDetails?.airbnb_code ?? pending.reservation_id;
+    const paymentUrl = reservationDetails?.airbnb_code
+      ? getPaymentRequestUrl(pending.reservation_id, "airbnb", reservationDetails.airbnb_code, null)
+      : getPaymentRequestUrl(
+          pending.reservation_id,
+          reservationDetails?.platform ?? "unknown",
+          null,
+          reservationDetails?.platform_reservation_id ?? null
+        );
     await sendSMS(
       BUSINESS_PHONE,
-      `*AI Msg* Early check-in fee due for ${pending.guest_name} at ${pending.property_alias} — checked in at ${formatTime(readyTime)} (${hoursEarly}hr${hoursEarly > 1 ? "s" : ""}, $${fee}). Send payment request: https://www.airbnb.com/hosting/stay/${airbnbCode}`
+      `*AI Msg* Early check-in fee due for ${staffGuestLabel(pending)} at ${staffPropertyLabel(pending)} — checked in at ${formatTime(readyTime)} (${hoursEarly}hr${hoursEarly > 1 ? "s" : ""}, $${fee}). Send payment request: ${paymentUrl}`
     );
   }
 
@@ -300,6 +315,14 @@ Respond ONLY with valid JSON:
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+function staffGuestLabel(pending: PendingCheckInOut): string {
+  return smsLabel(pending.guest_name, "the guest");
+}
+
+function staffPropertyLabel(pending: PendingCheckInOut): string {
+  return propertyLabel(resolvePropertyId(pending.property_alias, pending.property_id), pending.property_alias);
+}
 
 function formatTime(time24: string): string {
   const [h, m] = time24.split(":").map(Number);

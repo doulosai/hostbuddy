@@ -6,6 +6,7 @@
  */
 
 import type { HospitableMessage } from "./types";
+import { safeReservationCode } from "./sms-safe";
 
 const HOSPITABLE_API = "https://public.api.hospitable.com/v2";
 
@@ -269,7 +270,11 @@ export function getPaymentRequestUrl(
   reservationCode: string | null,
   platformReservationId: string | null
 ): string {
-  const code = reservationCode ?? platformReservationId;
+  const code = safeReservationCode(reservationCode) ?? safeReservationCode(platformReservationId);
+  const hospitableId = safeReservationCode(reservationId);
+  const hospitableUrl = hospitableId
+    ? `https://app.hospitable.com/conversations/${hospitableId}`
+    : `https://app.hospitable.com/conversations`;
   switch (platform) {
     case "airbnb":
       return code
@@ -282,8 +287,8 @@ export function getPaymentRequestUrl(
     case "booking.com":
       return `https://admin.booking.com/hotel/hoteladmin/reservations.html`;
     case "direct":
-      return `https://app.hospitable.com/conversations/${reservationId}`;
+      return hospitableUrl;
     default:
-      return `https://app.hospitable.com/conversations/${reservationId}`;
+      return hospitableUrl;
   }
 }

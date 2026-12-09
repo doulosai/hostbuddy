@@ -8,6 +8,7 @@ import { sendSMS, sendUrgentCallSMS } from "./quo";
 import { createTask } from "./asana";
 import { saveIssue, savePendingCheckInOut } from "./db";
 import { TEAM, PROPERTIES, STR_TASKS_PROJECT_GID, STR_TASKS_JORDAN_SECTION_GID, JORDAN_USER_GID } from "./team";
+import { smsLabel, smsText, propertyLabel } from "./sms-safe";
 import type { HostbuddyActionItem, HostbuddyPayload, PipelineResult } from "./types";
 import { randomUUID } from "crypto";
 
@@ -161,9 +162,10 @@ async function processActionItem(
   if (shouldSmsHousekeeper && decision.send_sms && decision.sms_to_key) {
     const recipient = TEAM[decision.sms_to_key];
     if (recipient?.phone) {
+      const staffMessage = smsText(decision.sms_message);
       const fullMessage = taskUrl
-        ? `${decision.sms_message}\n${taskUrl}`
-        : decision.sms_message;
+        ? `${staffMessage}\n${taskUrl}`
+        : staffMessage;
       result.sms = await sendSMS(recipient.phone, fullMessage);
       smsSent = result.sms.success;
       notifiedContact = recipient.name;
@@ -173,7 +175,7 @@ async function processActionItem(
   if (decision.send_call && decision.call_to_key) {
     const recipient = TEAM[decision.call_to_key];
     if (recipient?.phone) {
-      const context = `${actionItem.category} at ${actionItem.property_alias}.`;
+      const context = `${smsLabel(actionItem.category, "Issue")} at ${propertyLabel(propertyId, actionItem.property_alias)}.`;
       result.call = await sendUrgentCallSMS(recipient.phone, context);
     }
   }
@@ -288,7 +290,7 @@ async function handlePetFeeRequest(
   console.log(`[Pipeline] Pet fee request detected`);
 
   // Fetch reservation to get platform
-  let paymentUrl = `https://app.hospitable.com/conversations/${actionItem.reservation_id}`;
+  let paymentUrl = getPaymentRequestUrl(actionItem.reservation_id, "unknown", null, null);
   let platformLabel = "hosting platform";
 
   try {
@@ -310,7 +312,7 @@ async function handlePetFeeRequest(
   const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
   await sendSMS(
     BUSINESS_PHONE,
-    `*AI Msg* Pet fee needed for ${actionItem.guest_name} at ${actionItem.property_alias} ($150). Send payment request on ${platformLabel}: ${paymentUrl}`
+    `*AI Msg* Pet fee needed for ${smsLabel(actionItem.guest_name, "a guest")} at ${propertyLabel(propertyId, actionItem.property_alias)} ($150). Send payment request on ${platformLabel}: ${paymentUrl}`
   );
 
   console.log(`[Pipeline] Pet fee alert sent to business number`);
