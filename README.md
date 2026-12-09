@@ -49,7 +49,8 @@ Open `.env.local` and fill in:
 
 | Variable | Where to find it |
 |----------|-----------------|
-| `HOSTBUDDY_WEBHOOK_SECRET` | HostbuddyAI → Settings → Webhooks → create new → copy secret |
+| `HOSTBUDDY_WEBHOOK_SECRET` | HostbuddyAI → Settings → Webhooks → create new → copy secret. Sent in the `x-hostbuddy-secret` header; the webhook rejects every request while this is unset |
+| `STAFF_SECRET` | Any long random string. Staff enter it in the dashboard to load AI issue summaries; `/api/summarize-issues` rejects every request while this is unset |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
 | `QUO_API_KEY` | Quo → Settings → API tab (Owner/Admin only) |
 | `QUO_FROM_NUMBER` | Quo → Phone Numbers (E.164 format: +15551234567) |

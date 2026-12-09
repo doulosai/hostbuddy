@@ -21,6 +21,9 @@ const REPLY_KEYWORDS = [
   "soon", "almost", "nearly", "right now", "now"
 ];
 
+// Longest concatenated SMS; the text is forwarded to Claude
+const MAX_MESSAGE_LENGTH = 1600;
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -56,10 +59,21 @@ export default async function handler(
     let contactKey: string | null = null;
     let propertyId: string | null = null;
 
-    if (fromClean.endsWith(ryanPhone) || ryanPhone.endsWith(fromClean)) {
+    // An empty number would match every phone through endsWith("")
+    const matches = (staffPhone: string) =>
+      staffPhone.length > 0 &&
+      fromClean.length > 0 &&
+      (fromClean.endsWith(staffPhone) || staffPhone.endsWith(fromClean));
+
+    if (messageText.length > MAX_MESSAGE_LENGTH) {
+      res.status(400).json({ error: "Message too long" });
+      return;
+    }
+
+    if (matches(ryanPhone)) {
       contactKey = "ryan";
       propertyId = "delta-dawn";
-    } else if (fromClean.endsWith(amandaPhone) || amandaPhone.endsWith(fromClean)) {
+    } else if (matches(amandaPhone)) {
       contactKey = "amanda";
       propertyId = "legobii";
     }

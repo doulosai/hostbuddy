@@ -17,6 +17,17 @@ function categoryColor(cat) {
   return CATEGORY_COLORS[cat] || '#9ca3af';
 }
 
+var STAFF_SECRET_KEY = 'hostbuddyStaffSecret';
+
+function getStaffSecret() {
+  var secret = localStorage.getItem(STAFF_SECRET_KEY);
+  if (!secret) {
+    secret = window.prompt('Enter the staff secret to load AI issue summaries') || '';
+    if (secret) localStorage.setItem(STAFF_SECRET_KEY, secret);
+  }
+  return secret;
+}
+
 // ── Data loading ──────────────────────────────────────────────────────────────
 
 function loadData() {
@@ -336,16 +347,23 @@ function renderRepeatIssues(issues) {
   renderRepeatRows(clusters, card);
 
   // Ask Claude (via server endpoint) to summarize each cluster
+  // Kept within the server's caps: 10 groups, 20 strings each, 20000 chars total
   var groups = clusters.slice(0, 10).map(function(c) {
-    return c.issues.map(function(i) { return i.action_item; });
+    return c.issues.slice(0, 10).map(function(i) { return String(i.action_item || '').slice(0, 200); });
   });
 
   fetch('/api/summarize-issues', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Staff-Secret': getStaffSecret() },
     body: JSON.stringify({ groups: groups })
   })
-  .then(function(res) { return res.json(); })
+  .then(function(res) {
+    if (res.status === 401 || res.status === 403) {
+      localStorage.removeItem(STAFF_SECRET_KEY);
+    }
+    if (!res.ok) throw new Error('Summary request failed: ' + res.status);
+    return res.json();
+  })
   .then(function(data) {
     var labels = data.labels || [];
     clusters.forEach(function(c, i) { if (labels[i]) c.label = labels[i]; });
