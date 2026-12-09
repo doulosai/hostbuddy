@@ -14,6 +14,9 @@ import { randomUUID } from "crypto";
 // Categories that should SMS Ryan/Amanda
 const HOUSEKEEPER_SMS_CATEGORIES = ["MAINTENANCE", "SUPPLY", "CLEANLINESS"];
 
+// Only items HostbuddyAI classified as reservation changes enter the check-in/out flow
+const RESERVATION_CHANGES_CATEGORY = "RESERVATION CHANGES";
+
 // Business number for payment request reminders
 const BUSINESS_PHONE = "+18652811917";
 
@@ -33,26 +36,31 @@ async function processActionItem(
 ): Promise<PipelineResult> {
   console.log(`[Pipeline] Action item: "${actionItem.item.slice(0, 80)}"`);
 
+  // Keyword matches only add follow-up work. They must never stand in for the
+  // issue router, or maintenance/safety text in the same item goes unalerted.
+  const stayRequest = actionItem.category === RESERVATION_CHANGES_CATEGORY
+    ? isCheckInOutRequest(actionItem.item)
+    : null;
+  const petFee = isPetFeeRequest(actionItem.item);
+
+  const result = await routeIssue(actionItem);
+
+  if (petFee) {
+    await handlePetFeeRequest(actionItem);
+  }
+
   // ── Check-in/out requests: save as pending, GitHub Action processes after delay
-  const isCheckInOut = isCheckInOutRequest(actionItem.item);
-  if (isCheckInOut) {
-    return await handleCheckInOutRequest(actionItem, isCheckInOut);
+  if (stayRequest) {
+    await handleCheckInOutRequest(actionItem, stayRequest);
   }
 
-  // ── Pet fee detection — check before skipping reservation changes
-  if (isPetFeeRequest(actionItem.item)) {
-    return await handlePetFeeRequest(actionItem);
-  }
+  return result;
+}
 
-  // ── Skip other reservation changes
-  const SKIP_CATEGORIES = ["RESERVATION CHANGES"];
-  if (SKIP_CATEGORIES.includes(actionItem.category)) {
-    console.log(`[Pipeline] Skipping category: ${actionItem.category}`);
-    return { skipped: true, skip_reason: `Category "${actionItem.category}" is excluded`, decision: undefined };
-  }
-
-  // ── Standard issue pipeline ──────────────────────────────────────────────────
-
+/** Standard issue pipeline: Claude routing, Asana task, staff SMS, issue log */
+async function routeIssue(
+  actionItem: HostbuddyActionItem
+): Promise<PipelineResult> {
   let messages = [];
   let checkoutDate: string | null = null;
 

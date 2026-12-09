@@ -37,8 +37,10 @@ CATEGORY CLASSIFICATION — use the category from the HostbuddyAI action item, b
 NO ACTION examples:
 - Reservation change requests (early check-out, late check-out, date changes) → NO ACTION
 - Guest count adjustments → NO ACTION
-- Any RESERVATION CHANGES category → NO ACTION
+- RESERVATION CHANGES category with nothing else reported → NO ACTION
 - Early check-in request → NO ACTION
+
+Check-in/out and reservation-change requests are handled by a separate flow. If the same action item ALSO reports a cleanliness, maintenance, supply, or safety problem, route that problem exactly as you would on its own — never NO ACTION because a stay-time request is mentioned alongside it.
 - Question that just needs a text answer → NO ACTION
 - Complaint already resolved → NO ACTION
 
