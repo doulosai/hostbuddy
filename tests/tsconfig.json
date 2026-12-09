@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "lib": ["ES2022", "DOM"],
+    "strict": false,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "moduleResolution": "node",
+    "outDir": ".build",
+    "rootDir": ".."
+  },
+  "include": ["../api/**/*.ts", "../lib/**/*.ts"],
+  "exclude": ["../node_modules"]
+}
