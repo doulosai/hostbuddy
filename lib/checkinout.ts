@@ -131,7 +131,10 @@ async function handleLateCheckout(
   }
 
   const claudeDecision = await getCheckInOutDecision(pending, "late_checkout");
-  const { requestedTime, hoursLate, fee } = claudeDecision;
+  const { hoursLate, fee } = claudeDecision;
+  const requestedTime = isLateCheckoutTime(claudeDecision.requestedTime)
+    ? claudeDecision.requestedTime
+    : null;
 
   if (!requestedTime) {
     await sendGuestMessage(
@@ -202,27 +205,38 @@ Respond ONLY with valid JSON:
   "fee": number
 }`;
 
-  let classification = "READY";
-  let readyTime = getCurrentTimeRoundedDown();
-  let hoursEarly = 0;
-  let fee = pending.fee ?? 0;
-
+  // Any failure here must leave the reservation and the guest untouched:
+  // the check-in time also drives the smart lock code.
+  let parsed: any;
   try {
     const response = await client.messages.create({
       model: "claude-sonnet-4-5",
       max_tokens: 150,
       messages: [{ role: "user", content: prompt }],
     });
-    const raw = response.content[0].type === "text" ? response.content[0].text : "";
-    const cleaned = raw.replace(/```json\n?|```\n?/g, "").trim();
-    const parsed = JSON.parse(cleaned);
-    classification = parsed.classification ?? "READY";
-    readyTime = parsed.readyTime ?? readyTime;
-    hoursEarly = parsed.hoursEarly ?? 0;
-    fee = parsed.fee ?? fee;
+    const block = response.content?.[0];
+    if (block?.type !== "text") throw new Error("no text content in model response");
+    const cleaned = block.text.replace(/```json\n?|```\n?/g, "").trim();
+    parsed = JSON.parse(cleaned);
   } catch (err) {
-    console.error("[CheckInOut] Claude reply parse error:", err);
+    console.error("[CheckInOut] Claude reply parse error — leaving reservation unchanged:", err);
+    return;
   }
+
+  const classification = parsed?.classification;
+  const readyTime = parsed?.readyTime;
+  if (
+    (classification !== "READY" && classification !== "ESTIMATE") ||
+    !isEarlyCheckinTime(readyTime)
+  ) {
+    console.error(
+      `[CheckInOut] Unusable reply classification ${JSON.stringify(classification)} / time ${JSON.stringify(readyTime)} — leaving reservation unchanged`
+    );
+    return;
+  }
+
+  const hoursEarly = Number.isFinite(parsed.hoursEarly) ? parsed.hoursEarly : 0;
+  const fee = Number.isFinite(parsed.fee) ? parsed.fee : pending.fee ?? 0;
 
   console.log(`[CheckInOut] Reply classified as ${classification}, time: ${readyTime}, fee: $${fee}`);
 
@@ -317,10 +331,18 @@ function getCurrentTimeET(): string {
   });
 }
 
-function getCurrentTimeRoundedDown(): string {
-  const now = new Date();
-  const etHour = parseInt(
-    now.toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false })
-  );
-  return `${etHour.toString().padStart(2, "0")}:00`;
+const CLOCK_TIME_24H = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function isClockTime(value: unknown): value is string {
+  return typeof value === "string" && CLOCK_TIME_24H.test(value);
+}
+
+/** A zero-padded HH:MM time strictly before the standard check-in time. */
+function isEarlyCheckinTime(value: unknown): value is string {
+  return isClockTime(value) && value < STANDARD_CHECKIN;
+}
+
+/** A zero-padded HH:MM time strictly after the standard checkout time. */
+function isLateCheckoutTime(value: unknown): value is string {
+  return isClockTime(value) && value > STANDARD_CHECKOUT;
 }

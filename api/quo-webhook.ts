@@ -21,6 +21,12 @@ const REPLY_KEYWORDS = [
   "soon", "almost", "nearly", "right now", "now"
 ];
 
+/** Compare digit-only US numbers on their 10-digit national part, ignoring a leading country code. */
+function samePhone(a: string, b: string): boolean {
+  if (a.length < 10 || b.length < 10) return false;
+  return a.slice(-10) === b.slice(-10);
+}
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -56,10 +62,10 @@ export default async function handler(
     let contactKey: string | null = null;
     let propertyId: string | null = null;
 
-    if (fromClean.endsWith(ryanPhone) || ryanPhone.endsWith(fromClean)) {
+    if (samePhone(fromClean, ryanPhone)) {
       contactKey = "ryan";
       propertyId = "delta-dawn";
-    } else if (fromClean.endsWith(amandaPhone) || amandaPhone.endsWith(fromClean)) {
+    } else if (samePhone(fromClean, amandaPhone)) {
       contactKey = "amanda";
       propertyId = "legobii";
     }
