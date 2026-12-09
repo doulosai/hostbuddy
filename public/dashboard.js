@@ -17,10 +17,35 @@ function categoryColor(cat) {
   return CATEGORY_COLORS[cat] || '#9ca3af';
 }
 
+// ── Operator secret ───────────────────────────────────────────────────────────
+
+var SECRET_KEY = 'dashboardSecret';
+
+function getDashboardSecret() {
+  var secret = sessionStorage.getItem(SECRET_KEY);
+  if (!secret) {
+    secret = window.prompt('Enter the dashboard secret') || '';
+    if (secret) sessionStorage.setItem(SECRET_KEY, secret);
+  }
+  return secret;
+}
+
+function authFetch(url, options) {
+  options = options || {};
+  options.headers = Object.assign({}, options.headers, { 'x-dashboard-secret': getDashboardSecret() });
+  return fetch(url, options).then(function(res) {
+    if (res.status === 401) {
+      sessionStorage.removeItem(SECRET_KEY);
+      throw new Error('Unauthorized — reload the page and enter the dashboard secret');
+    }
+    return res;
+  });
+}
+
 // ── Data loading ──────────────────────────────────────────────────────────────
 
 function loadData() {
-  fetch('/api/issues')
+  authFetch('/api/issues')
     .then(function(res) { return res.json(); })
     .then(function(data) {
       allIssues = (data.issues || []).filter(function(i) {
@@ -38,7 +63,7 @@ function loadData() {
 
 function deleteIssue(id, event) {
   event.stopPropagation();
-  fetch('/api/delete-issue?id=' + id, { method: 'DELETE' })
+  authFetch('/api/delete-issue?id=' + id, { method: 'DELETE' })
     .then(function(res) { return res.json(); })
     .then(function(data) {
       if (data.status === 'ok') {

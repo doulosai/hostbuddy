@@ -231,6 +231,7 @@ ASANA_USER_RYAN             1202811494442466
 ASANA_USER_AMANDA           1204089449363429
 HOSPITABLE_API_KEY          Hospitable → Settings → API → Personal Access Token
 BLOB_READ_WRITE_TOKEN       Auto-added by Vercel when Blob store is linked
+DASHBOARD_SECRET            Long random string; dashboard prompts for it and sends it as x-dashboard-secret
 ```
 
 ---
@@ -276,7 +277,7 @@ curl -X POST https://hostbuddy-two.vercel.app/api/hostbuddy-webhook \
 
 ## COMMON DEBUGGING STEPS
 
-1. **Dashboard empty** → check `/api/issues` directly in browser first
+1. **Dashboard empty** → check `/api/issues` with header `x-dashboard-secret` (401 means `DASHBOARD_SECRET` is unset or wrong)
 2. **Issues not saving** → check Vercel logs for `[DB] Failed to save issue`
 3. **SMS not sending** → verify `QUO_FROM_NUMBER` has `+` prefix
 4. **Asana task not creating** → verify project GID and API key

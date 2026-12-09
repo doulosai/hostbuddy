@@ -57,6 +57,7 @@ Open `.env.local` and fill in:
 | `ASANA_API_KEY` | asana.com → Settings → Apps → Developer Apps |
 | `ASANA_PROJECT_*` | Run `npm run test:asana` — it lists all GIDs |
 | `ASANA_USER_*` | Run `npm run test:asana` — it lists all GIDs |
+| `DASHBOARD_SECRET` | Generate a long random string; the dashboard asks for it and the issue API refuses requests without it |
 
 ### 3. Find your Asana GIDs
 
