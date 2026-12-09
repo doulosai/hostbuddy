@@ -7,9 +7,16 @@
  * Protected by a simple shared secret to prevent unauthorized calls.
  */
 
+import { timingSafeEqual } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getPendingCheckInOuts, markCheckInOutProcessed } from "../lib/db";
 import { processCheckInOut } from "../lib/checkinout";
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
 
 export default async function handler(
   req: VercelRequest,
@@ -21,8 +28,9 @@ export default async function handler(
   }
 
   // Simple secret to prevent unauthorized calls
+  const expected = process.env.CRON_SECRET;
   const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) {
+  if (!expected || typeof secret !== "string" || !safeEqual(secret, expected)) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
