@@ -340,18 +340,7 @@ function renderRepeatIssues(issues) {
     return c.issues.map(function(i) { return i.action_item; });
   });
 
-  fetch('/api/summarize-issues', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ groups: groups })
-  })
-  .then(function(res) { return res.json(); })
-  .then(function(data) {
-    var labels = data.labels || [];
-    clusters.forEach(function(c, i) { if (labels[i]) c.label = labels[i]; });
-    renderRepeatRows(clusters, card);
-  })
-  .catch(function() {
+  function useFallbackLabels() {
     // Fallback — use the raw action_item text trimmed
     clusters.forEach(function(c) {
       if (c.label === '…') {
@@ -359,7 +348,51 @@ function renderRepeatIssues(issues) {
       }
     });
     renderRepeatRows(clusters, card);
-  });
+  }
+
+  var secret = getDashboardSecret();
+  if (!secret) {
+    useFallbackLabels();
+    return;
+  }
+
+  fetch('/api/summarize-issues', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-dashboard-secret': secret },
+    body: JSON.stringify({ groups: groups })
+  })
+  .then(function(res) {
+    if (res.status === 401) clearDashboardSecret();
+    if (!res.ok) throw new Error('Summarize failed: ' + res.status);
+    return res.json();
+  })
+  .then(function(data) {
+    var labels = data.labels || [];
+    clusters.forEach(function(c, i) { if (labels[i]) c.label = labels[i]; });
+    renderRepeatRows(clusters, card);
+  })
+  .catch(useFallbackLabels);
+}
+
+var DASHBOARD_SECRET_KEY = 'hostbuddyDashboardSecret';
+var dashboardSecretPromptDismissed = false;
+
+function getDashboardSecret() {
+  var secret = null;
+  try { secret = localStorage.getItem(DASHBOARD_SECRET_KEY); } catch (e) {}
+  if (!secret && !dashboardSecretPromptDismissed) {
+    secret = (window.prompt('Enter the dashboard secret to enable AI issue summaries:') || '').trim();
+    if (secret) {
+      try { localStorage.setItem(DASHBOARD_SECRET_KEY, secret); } catch (e) {}
+    } else {
+      dashboardSecretPromptDismissed = true;
+    }
+  }
+  return secret || null;
+}
+
+function clearDashboardSecret() {
+  try { localStorage.removeItem(DASHBOARD_SECRET_KEY); } catch (e) {}
 }
 
 function renderRepeatRows(clusters, card) {

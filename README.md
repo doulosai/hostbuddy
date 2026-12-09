@@ -51,6 +51,7 @@ Open `.env.local` and fill in:
 |----------|-----------------|
 | `HOSTBUDDY_WEBHOOK_SECRET` | HostbuddyAI → Settings → Webhooks → create new → copy secret |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
+| `DASHBOARD_SECRET` | Any long random string. The dashboard asks for it once to enable AI issue summaries; without it `/api/summarize-issues` returns 401 |
 | `QUO_API_KEY` | Quo → Settings → API tab (Owner/Admin only) |
 | `QUO_FROM_NUMBER` | Quo → Phone Numbers (E.164 format: +15551234567) |
 | `OWNER_JOHN_PHONE` etc. | Team member phone numbers (E.164 format) |
