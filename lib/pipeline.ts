@@ -7,6 +7,7 @@ import { getReservationMessages, getCheckoutDate, getReservationDetails, getPaym
 import { sendSMS, sendUrgentCallSMS } from "./quo";
 import { createTask } from "./asana";
 import { saveIssue, savePendingCheckInOut } from "./db";
+import { cleanGuestDisplayName, cleanGuestFirstName } from "./guest-name";
 import { TEAM, PROPERTIES, STR_TASKS_PROJECT_GID, STR_TASKS_JORDAN_SECTION_GID, JORDAN_USER_GID } from "./team";
 import type { HostbuddyActionItem, HostbuddyPayload, PipelineResult } from "./types";
 import { randomUUID } from "crypto";
@@ -133,7 +134,7 @@ async function processActionItem(
         description: [
           decision.task_description,
           "",
-          `Guest: ${actionItem.guest_name}`,
+          `Guest: ${cleanGuestDisplayName(actionItem.guest_name)}`,
           `Reservation: ${actionItem.reservation_id}`,
           `Property: ${actionItem.property_alias}`,
           `Task Type: ${decision.task_type === "urgent" ? "URGENT — visit required" : "NEXT CLEAN — address at turnover"}`,
@@ -310,7 +311,7 @@ async function handlePetFeeRequest(
   const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
   await sendSMS(
     BUSINESS_PHONE,
-    `*AI Msg* Pet fee needed for ${actionItem.guest_name} at ${actionItem.property_alias} ($150). Send payment request on ${platformLabel}: ${paymentUrl}`
+    `*AI Msg* Pet fee needed for ${cleanGuestDisplayName(actionItem.guest_name)} at ${actionItem.property_alias} ($150). Send payment request on ${platformLabel}: ${paymentUrl}`
   );
 
   console.log(`[Pipeline] Pet fee alert sent to business number`);
@@ -325,7 +326,7 @@ async function handleCheckInOutRequest(
   console.log(`[Pipeline] Check-in/out request detected: ${type}`);
 
   const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
-  const firstName = actionItem.guest_name.split(" ")[0];
+  const firstName = cleanGuestFirstName(actionItem.guest_name);
 
   // Process after 7 minutes
   const processAfter = new Date(Date.now() + 7 * 60 * 1000).toISOString();
