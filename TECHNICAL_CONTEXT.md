@@ -252,7 +252,7 @@ curl -X POST https://hostbuddy-two.vercel.app/api/hostbuddy-webhook \
       "status": "incomplete",
       "hook_type": "action_items",
       "category": "MAINTENANCE",
-      "item": "**TEST** Guest is asking if someone can come look at the AC.",
+      "item": "Guest is asking if someone can come look at the AC.",
       "guest_name": "Test Family",
       "reservation_id": "HMBT0000001",
       "conversation_id": "conv_test_001",
@@ -266,7 +266,7 @@ curl -X POST https://hostbuddy-two.vercel.app/api/hostbuddy-webhook \
 
 - Hospitable fetch will fail (fake reservation ID) — this is expected and handled
 - Claude will still evaluate the action item text
-- If "**TEST**" is in the item, Claude treats it as a visit request
+- Claude classifies from the item text itself; there is no marker that forces the urgent path
 - SMS will go to Ryan (Delta Dawn), task created in Asana
 - Issue logged to dashboard
 
