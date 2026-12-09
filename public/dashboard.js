@@ -17,10 +17,35 @@ function categoryColor(cat) {
   return CATEGORY_COLORS[cat] || '#9ca3af';
 }
 
+// ── Staff auth ────────────────────────────────────────────────────────────────
+
+var STAFF_SECRET_KEY = 'dwellia-staff-secret';
+
+function getStaffSecret() {
+  var secret = sessionStorage.getItem(STAFF_SECRET_KEY);
+  if (!secret) {
+    secret = window.prompt('Enter the staff dashboard secret') || '';
+    if (secret) sessionStorage.setItem(STAFF_SECRET_KEY, secret);
+  }
+  return secret;
+}
+
+function staffFetch(url, options) {
+  options = options || {};
+  options.headers = Object.assign({}, options.headers, { 'x-staff-secret': getStaffSecret() });
+  return fetch(url, options).then(function(res) {
+    if (res.status === 401) {
+      sessionStorage.removeItem(STAFF_SECRET_KEY);
+      throw new Error('Unauthorized — reload the page and enter the staff secret');
+    }
+    return res;
+  });
+}
+
 // ── Data loading ──────────────────────────────────────────────────────────────
 
 function loadData() {
-  fetch('/api/issues')
+  staffFetch('/api/issues')
     .then(function(res) { return res.json(); })
     .then(function(data) {
       allIssues = (data.issues || []).filter(function(i) {
@@ -38,7 +63,7 @@ function loadData() {
 
 function deleteIssue(id, event) {
   event.stopPropagation();
-  fetch('/api/delete-issue?id=' + id, { method: 'DELETE' })
+  staffFetch('/api/delete-issue?id=' + encodeURIComponent(id), { method: 'DELETE' })
     .then(function(res) { return res.json(); })
     .then(function(data) {
       if (data.status === 'ok') {

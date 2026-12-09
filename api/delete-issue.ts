@@ -5,6 +5,7 @@
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { deleteIssue } from "../lib/db";
+import { requireStaff } from "../lib/staff-auth";
 
 export default async function handler(
   req: VercelRequest,
@@ -14,6 +15,8 @@ export default async function handler(
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
+
+  if (!requireStaff(req, res)) return;
 
   const id = req.query.id as string;
   if (!id) {

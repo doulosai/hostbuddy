@@ -7,6 +7,7 @@
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getAllIssues, buildMetrics } from "../lib/db";
+import { requireStaff } from "../lib/staff-auth";
 
 export default async function handler(
   req: VercelRequest,
@@ -16,6 +17,8 @@ export default async function handler(
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
+
+  if (!requireStaff(req, res)) return;
 
   try {
     const issues = await getAllIssues();
