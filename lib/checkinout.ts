@@ -202,7 +202,7 @@ Respond ONLY with valid JSON:
   "fee": number
 }`;
 
-  let classification = "READY";
+  let classification: "READY" | "ESTIMATE" | null = null;
   let readyTime = getCurrentTimeRoundedDown();
   let hoursEarly = 0;
   let fee = pending.fee ?? 0;
@@ -216,12 +216,21 @@ Respond ONLY with valid JSON:
     const raw = response.content[0].type === "text" ? response.content[0].text : "";
     const cleaned = raw.replace(/```json\n?|```\n?/g, "").trim();
     const parsed = JSON.parse(cleaned);
-    classification = parsed.classification ?? "READY";
-    readyTime = parsed.readyTime ?? readyTime;
-    hoursEarly = parsed.hoursEarly ?? 0;
-    fee = parsed.fee ?? fee;
+    if (parsed?.classification === "READY" || parsed?.classification === "ESTIMATE") {
+      classification = parsed.classification;
+    }
+    if (typeof parsed?.readyTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(parsed.readyTime)) {
+      readyTime = parsed.readyTime;
+    }
+    hoursEarly = typeof parsed?.hoursEarly === "number" ? parsed.hoursEarly : 0;
+    fee = typeof parsed?.fee === "number" ? parsed.fee : fee;
   } catch (err) {
     console.error("[CheckInOut] Claude reply parse error:", err);
+  }
+
+  if (!classification) {
+    console.warn("[CheckInOut] Could not classify cleaner reply — leaving check-in awaiting cleaner");
+    return;
   }
 
   console.log(`[CheckInOut] Reply classified as ${classification}, time: ${readyTime}, fee: $${fee}`);
