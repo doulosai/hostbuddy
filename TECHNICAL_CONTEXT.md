@@ -231,6 +231,8 @@ ASANA_USER_RYAN             1202811494442466
 ASANA_USER_AMANDA           1204089449363429
 HOSPITABLE_API_KEY          Hospitable → Settings → API → Personal Access Token
 BLOB_READ_WRITE_TOKEN       Auto-added by Vercel when Blob store is linked
+ISSUE_OPERATORS             JSON map of operator bearer token → property_ids it may manage
+                            (required to delete issues from the dashboard)
 ```
 
 ---

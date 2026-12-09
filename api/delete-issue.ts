@@ -1,10 +1,12 @@
 /**
  * api/delete-issue.ts
  * DELETE /api/delete-issue?id=xxx
+ * Requires Authorization: Bearer <operator token> (see lib/operators.ts).
  */
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { deleteIssue } from "../lib/db";
+import { deleteIssueForProperties } from "../lib/db";
+import { authenticateOperator } from "../lib/operators";
 
 export default async function handler(
   req: VercelRequest,
@@ -15,18 +17,32 @@ export default async function handler(
     return;
   }
 
-  const id = req.query.id as string;
-  if (!id) {
-    res.status(400).json({ error: "Missing id" });
+  const operator = authenticateOperator(req.headers.authorization);
+  if (!operator) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  const id = req.query.id;
+  if (typeof id !== "string" || !id) {
+    res.status(400).json({ error: "Missing or ambiguous id" });
     return;
   }
 
   try {
-    const ok = await deleteIssue(id);
-    if (ok) {
-      res.status(200).json({ status: "ok", deleted: id });
-    } else {
-      res.status(404).json({ error: "Issue not found or delete failed" });
+    const result = await deleteIssueForProperties(id, operator.propertyIds);
+    switch (result) {
+      case "deleted":
+        res.status(200).json({ status: "ok", deleted: id });
+        return;
+      case "forbidden":
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      case "not_found":
+        res.status(404).json({ error: "Issue not found" });
+        return;
+      default:
+        res.status(500).json({ error: "Delete failed" });
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

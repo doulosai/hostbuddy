@@ -36,10 +36,29 @@ function loadData() {
     });
 }
 
+var OPERATOR_TOKEN_KEY = 'hostbuddyOperatorToken';
+
+function getOperatorToken() {
+  var token = sessionStorage.getItem(OPERATOR_TOKEN_KEY);
+  if (!token) {
+    token = (window.prompt('Operator token required to delete issues:') || '').trim();
+    if (token) sessionStorage.setItem(OPERATOR_TOKEN_KEY, token);
+  }
+  return token;
+}
+
 function deleteIssue(id, event) {
   event.stopPropagation();
-  fetch('/api/delete-issue?id=' + id, { method: 'DELETE' })
-    .then(function(res) { return res.json(); })
+  var token = getOperatorToken();
+  if (!token) return;
+  fetch('/api/delete-issue?id=' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: { 'Authorization': 'Bearer ' + token }
+  })
+    .then(function(res) {
+      if (res.status === 401) sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+      return res.json();
+    })
     .then(function(data) {
       if (data.status === 'ok') {
         allIssues = allIssues.filter(function(i) { return i.id !== id; });

@@ -115,17 +115,39 @@ export async function getAllIssues(): Promise<IssueRecord[]> {
   }
 }
 
-/** Delete a single issue by ID */
-export async function deleteIssue(id: string): Promise<boolean> {
+export type DeleteIssueResult = "deleted" | "forbidden" | "not_found" | "error";
+
+/**
+ * Delete a single issue by ID, only if its stored property_id is one the
+ * caller may manage. The delete is bound to the property_id that was
+ * authorized, so a row whose property changed in between is not removed.
+ */
+export async function deleteIssueForProperties(
+  id: string,
+  allowedPropertyIds: readonly string[]
+): Promise<DeleteIssueResult> {
   try {
     await ensureTable();
     const db = sql();
-    await db`DELETE FROM issues WHERE id = ${id}`;
+    const rows = await db`SELECT property_id FROM issues WHERE id = ${id}`;
+    if (!rows.length) return "not_found";
+
+    const propertyId = rows[0].property_id;
+    if (typeof propertyId !== "string" || !allowedPropertyIds.includes(propertyId)) {
+      return "forbidden";
+    }
+
+    const full = neon(process.env.DATABASE_URL as string, { fullResults: true });
+    const result = await full`
+      DELETE FROM issues WHERE id = ${id} AND property_id = ${propertyId}
+    `;
+    if (result.rowCount !== 1) return "forbidden";
+
     console.log(`[DB] Deleted issue ${id}`);
-    return true;
+    return "deleted";
   } catch (err) {
     console.error("[DB] Failed to delete issue:", err);
-    return false;
+    return "error";
   }
 }
 
