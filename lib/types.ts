@@ -33,20 +33,15 @@ export interface HospitableMessage {
 
 // ── Existing issue decision ───────────────────────────────────────────────────
 
+// Only fixed fields: staff-facing text and recipients are built by the server.
 export interface Decision {
   guest_requesting_visit: boolean;
   issue_needs_attention: boolean;
-  corrected_category: string;
+  corrected_category: "CLEANLINESS" | "MAINTENANCE" | "SUPPLY" | "GUEST REQUESTS" | "OTHER";
   send_sms: boolean;
-  sms_to_key: string | null;
-  sms_message: string;
   send_call: boolean;
-  call_to_key: string | null;
   create_task: boolean;
-  task_title: string;
-  task_description: string;
   task_priority: "low" | "medium" | "high";
-  task_assignee_key: string | null;
   task_type: "urgent" | "next_clean";
   reasoning: string;
 }

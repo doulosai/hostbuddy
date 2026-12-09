@@ -107,36 +107,44 @@ async function processActionItem(
   let taskUrl: string | null = null;
   let taskCreated = false;
 
-  if (decision.create_task) {
-    // Use Claude's corrected category for routing — it may fix HostbuddyAI misclassifications
-    const effectiveCategory = decision.corrected_category || actionItem.category;
+  // Claude's corrected category is a validated enum; it may fix HostbuddyAI misclassifications
+  const effectiveCategory = decision.corrected_category;
+  const isHousekeeperCategory = HOUSEKEEPER_SMS_CATEGORIES.includes(effectiveCategory);
+  const categoryLabel = effectiveCategory.toLowerCase();
+  // Recipients come from the property, never from model output
+  const contact = property ? TEAM[property.contactKey] ?? null : null;
+  const propertyLabel = property?.name ?? "Unknown property";
+  const isTest = actionItem.item.includes("**TEST**");
+  const testTag = isTest ? "**TEST** " : "";
+  const isUrgent = decision.task_type === "urgent";
 
+  if (decision.create_task) {
     // Housekeeper categories → property Asana project (Ryan/Amanda)
     // Everything else → STR Tasks → Jordan section
-    const isHousekeeperTask = HOUSEKEEPER_SMS_CATEGORIES.includes(effectiveCategory);
-
-    const projectGid = isHousekeeperTask
+    const projectGid = isHousekeeperCategory
       ? property?.asanaProjectId || ""
       : STR_TASKS_PROJECT_GID;
 
-    const sectionGid = isHousekeeperTask
+    const sectionGid = isHousekeeperCategory
       ? property?.asanaSectionId || null
       : STR_TASKS_JORDAN_SECTION_GID;
 
-    const assignee = isHousekeeperTask
-      ? (decision.task_assignee_key ? TEAM[decision.task_assignee_key] : null)
-      : null; // Jordan is assigned via section, not by user GID
+    const assignee = isHousekeeperCategory ? contact : null; // Jordan is assigned via section, not by user GID
 
     if (projectGid) {
       result.task = await createTask({
-        title: decision.task_title,
+        title: `${testTag}${isUrgent ? "URGENT" : "Next clean"}: ${categoryLabel} issue at ${propertyLabel}`,
         description: [
-          decision.task_description,
+          isUrgent ? "URGENT — guest asked for a visit" : "NEXT CLEAN — address at turnover",
           "",
+          `HostbuddyAI action item (guest-reported, unverified): ${actionItem.item.slice(0, 500)}`,
+          `Conversation: https://app.hospitable.com/conversations/${encodeURIComponent(actionItem.reservation_id)}`,
+          "",
+          `Category: ${effectiveCategory}`,
           `Guest: ${actionItem.guest_name}`,
           `Reservation: ${actionItem.reservation_id}`,
           `Property: ${actionItem.property_alias}`,
-          `Task Type: ${decision.task_type === "urgent" ? "URGENT — visit required" : "NEXT CLEAN — address at turnover"}`,
+          `Task Type: ${isUrgent ? "URGENT — visit required" : "NEXT CLEAN — address at turnover"}`,
           `Source: HostbuddyAI`,
         ].join("\n"),
         priority: decision.task_priority,
@@ -154,28 +162,18 @@ async function processActionItem(
   let smsSent = false;
   let notifiedContact: string | null = null;
 
-  // Use Claude's corrected category for SMS routing
-  const effectiveCategoryForSms = decision.corrected_category || actionItem.category;
-  const shouldSmsHousekeeper = HOUSEKEEPER_SMS_CATEGORIES.includes(effectiveCategoryForSms);
-
-  if (shouldSmsHousekeeper && decision.send_sms && decision.sms_to_key) {
-    const recipient = TEAM[decision.sms_to_key];
-    if (recipient?.phone) {
-      const fullMessage = taskUrl
-        ? `${decision.sms_message}\n${taskUrl}`
-        : decision.sms_message;
-      result.sms = await sendSMS(recipient.phone, fullMessage);
-      smsSent = result.sms.success;
-      notifiedContact = recipient.name;
-    }
+  if (isHousekeeperCategory && decision.send_sms && contact?.phone) {
+    const message = isUrgent
+      ? `*AI Msg* ${testTag}${guestFirstName(actionItem.guest_name)} at ${propertyLabel} asked for someone to come out (${categoryLabel}).`
+      : `*AI Msg* ${testTag}Next clean task: ${propertyLabel} guest reported a ${categoryLabel} issue. No visit needed.`;
+    const fullMessage = taskUrl ? `${message}\n${taskUrl}` : message;
+    result.sms = await sendSMS(contact.phone, fullMessage);
+    smsSent = result.sms.success;
+    notifiedContact = contact.name;
   }
 
-  if (decision.send_call && decision.call_to_key) {
-    const recipient = TEAM[decision.call_to_key];
-    if (recipient?.phone) {
-      const context = `${actionItem.category} at ${actionItem.property_alias}.`;
-      result.call = await sendUrgentCallSMS(recipient.phone, context);
-    }
+  if (decision.send_call && contact?.phone) {
+    result.call = await sendUrgentCallSMS(contact.phone, `${testTag}${categoryLabel} at ${propertyLabel}.`);
   }
 
   await saveIssue({
@@ -206,6 +204,12 @@ async function processActionItem(
   });
 
   return result;
+}
+
+function guestFirstName(fullName: string): string {
+  const first = String(fullName ?? "").trim().split(/\s+/)[0] ?? "";
+  const cleaned = first.replace(/[^\p{L}'-]/gu, "").slice(0, 20);
+  return cleaned || "Guest";
 }
 
 /** Detect if an action item is an early check-in or late checkout request */
