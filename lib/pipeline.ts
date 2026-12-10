@@ -17,15 +17,41 @@ const HOUSEKEEPER_SMS_CATEGORIES = ["MAINTENANCE", "SUPPLY", "CLEANLINESS"];
 // Business number for payment request reminders
 const BUSINESS_PHONE = "+18652811917";
 
+// Only new, still-open action items may text staff, message guests, or change
+// reservations. Completion notices repeat the original item text and must be
+// ignored, or an already-handled request is acted on again.
+const NEW_ITEMS_HOOK_TYPE = "action_items";
+const OPEN_ITEM_STATUS = "incomplete";
+
 export async function processWebhook(
   payload: HostbuddyPayload
 ): Promise<PipelineResult[]> {
+  const hookType = payload.hook_type;
   const results: PipelineResult[] = [];
+
+  if (hookType !== NEW_ITEMS_HOOK_TYPE) {
+    console.log(`[Pipeline] Ignoring webhook type: ${describeValue(hookType)}`);
+    for (const _ of payload.action_items) {
+      results.push({ skipped: true, skip_reason: `Webhook type is not "${NEW_ITEMS_HOOK_TYPE}"` });
+    }
+    return results;
+  }
+
   for (const actionItem of payload.action_items) {
+    const status = actionItem?.status;
+    if (status !== OPEN_ITEM_STATUS) {
+      console.log(`[Pipeline] Ignoring action item with status: ${describeValue(status)}`);
+      results.push({ skipped: true, skip_reason: `Action item status is not "${OPEN_ITEM_STATUS}"` });
+      continue;
+    }
     const result = await processActionItem(actionItem);
     results.push(result);
   }
   return results;
+}
+
+function describeValue(value: unknown): string {
+  return typeof value === "string" ? JSON.stringify(value.slice(0, 50)) : typeof value;
 }
 
 async function processActionItem(
