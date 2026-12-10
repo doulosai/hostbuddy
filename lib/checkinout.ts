@@ -206,7 +206,7 @@ Respond ONLY with valid JSON:
   "fee": number
 }`;
 
-  let classification = "READY";
+  let classification: "READY" | "ESTIMATE" | null = null;
   let parsedTime: unknown = null;
 
   try {
@@ -218,10 +218,17 @@ Respond ONLY with valid JSON:
     const raw = response.content[0].type === "text" ? response.content[0].text : "";
     const cleaned = raw.replace(/```json\n?|```\n?/g, "").trim();
     const parsed = JSON.parse(cleaned);
-    classification = parsed.classification === "ESTIMATE" ? "ESTIMATE" : "READY";
-    parsedTime = parsed.readyTime;
+    if (parsed?.classification === "READY" || parsed?.classification === "ESTIMATE") {
+      classification = parsed.classification;
+    }
+    parsedTime = parsed?.readyTime;
   } catch (err) {
     console.error("[CheckInOut] Claude reply parse error:", err);
+  }
+
+  if (!classification) {
+    console.warn("[CheckInOut] Could not classify cleaner reply — leaving check-in awaiting cleaner");
+    return;
   }
 
   const readyTime =
