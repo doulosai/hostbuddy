@@ -53,6 +53,7 @@ Open `.env.local` and fill in:
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
 | `QUO_API_KEY` | Quo → Settings → API tab (Owner/Admin only) |
 | `QUO_FROM_NUMBER` | Quo → Phone Numbers (E.164 format: +15551234567) |
+| `QUO_LEGACY_SIGNING_KEY` | Quo → Settings → Webhooks → your `/api/quo-webhook` webhook → signing key (optional; when set, unsigned webhook calls are rejected; when unset, requests are accepted with a warning) |
 | `OWNER_JOHN_PHONE` etc. | Team member phone numbers (E.164 format) |
 | `ASANA_API_KEY` | asana.com → Settings → Apps → Developer Apps |
 | `ASANA_PROJECT_*` | Run `npm run test:asana` — it lists all GIDs |
