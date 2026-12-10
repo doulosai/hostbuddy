@@ -61,6 +61,7 @@ async function ensureTable(): Promise<void> {
       notified_contact TEXT
     )
   `;
+  await db`CREATE INDEX IF NOT EXISTS issues_timestamp_id_idx ON issues (timestamp DESC, id DESC)`;
 }
 
 /** Save a new issue record */
@@ -100,18 +101,43 @@ export async function saveIssue(record: IssueRecord): Promise<void> {
   }
 }
 
-/** Get all issues, newest first */
-export async function getAllIssues(): Promise<IssueRecord[]> {
+export const MAX_ISSUE_PAGE_SIZE = 50;
+
+export interface IssuePage {
+  issues: IssueRecord[];
+  nextCursor: string | null;
+}
+
+/**
+ * Get one page of issues, newest first (timestamp DESC, id DESC).
+ * `cursor` is the id of the last row of the previous page; only older rows are returned.
+ */
+export async function getIssuesPage(
+  limit: number = MAX_ISSUE_PAGE_SIZE,
+  cursor: string | null = null
+): Promise<IssuePage> {
+  const pageSize = Math.min(Math.max(Math.trunc(limit) || MAX_ISSUE_PAGE_SIZE, 1), MAX_ISSUE_PAGE_SIZE);
   try {
     await ensureTable();
     const db = sql();
-    const rows = await db`
-      SELECT * FROM issues ORDER BY timestamp DESC
-    `;
-    return rows.map(rowToRecord);
+    const rows = cursor
+      ? await db`
+          SELECT * FROM issues
+          WHERE (timestamp, id) < (SELECT timestamp, id FROM issues WHERE id = ${cursor})
+          ORDER BY timestamp DESC, id DESC
+          LIMIT ${pageSize}
+        `
+      : await db`
+          SELECT * FROM issues
+          ORDER BY timestamp DESC, id DESC
+          LIMIT ${pageSize}
+        `;
+    const issues = rows.map(rowToRecord);
+    const nextCursor = issues.length === pageSize ? issues[issues.length - 1].id : null;
+    return { issues, nextCursor };
   } catch (err) {
     console.error("[DB] Failed to get issues:", err);
-    return [];
+    return { issues: [], nextCursor: null };
   }
 }
 
@@ -219,6 +245,9 @@ export async function savePendingCheckInOut(record: import("./types").PendingChe
   console.log(`[DB] Saved pending check-in/out ${record.id}`);
 }
 
+const MAX_PENDING_BATCH = 50;
+
+/** Oldest due requests first; anything beyond the batch is picked up on the next run. */
 export async function getPendingCheckInOuts(): Promise<import("./types").PendingCheckInOut[]> {
   await ensurePendingTable();
   const db = sql();
@@ -227,6 +256,7 @@ export async function getPendingCheckInOuts(): Promise<import("./types").Pending
     WHERE status = 'pending'
     AND process_after <= NOW()
     ORDER BY created_at ASC
+    LIMIT ${MAX_PENDING_BATCH}
   `;
   return rows.map((r: any) => ({
     id: r.id,
