@@ -9,6 +9,20 @@ import type { HospitableMessage } from "./types";
 
 const HOSPITABLE_API = "https://public.api.hospitable.com/v2";
 
+const RESERVATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Hospitable reservation ids are UUIDs; anything else must never reach a request path. */
+export function isReservationId(value: unknown): value is string {
+  return typeof value === "string" && RESERVATION_ID.test(value);
+}
+
+function reservationUrl(reservationId: string, suffix: "" | "/messages" = ""): string {
+  if (!isReservationId(reservationId)) {
+    throw new Error("Invalid Hospitable reservation id");
+  }
+  return `${HOSPITABLE_API}/reservations/${encodeURIComponent(reservationId)}${suffix}`;
+}
+
 function hospitableHeaders(): HeadersInit {
   const key = process.env.HOSPITABLE_API_KEY;
   if (!key) throw new Error("HOSPITABLE_API_KEY environment variable is not set");
@@ -24,7 +38,7 @@ export async function getReservationMessages(
   console.log(`[Hospitable] Fetching messages for reservation ${reservationId}`);
 
   const res = await fetch(
-    `${HOSPITABLE_API}/reservations/${reservationId}/messages`,
+    reservationUrl(reservationId, "/messages"),
     { headers: hospitableHeaders() }
   );
 
@@ -61,7 +75,7 @@ export async function getCheckoutDate(
 
   try {
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}`,
+      reservationUrl(reservationId),
       { headers: hospitableHeaders() }
     );
 
@@ -121,7 +135,7 @@ export async function getReservationDetails(
 ): Promise<ReservationDetails | null> {
   try {
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}`,
+      reservationUrl(reservationId),
       { headers: hospitableHeaders() }
     );
     if (!res.ok) return null;
@@ -183,7 +197,7 @@ export async function hasSameDayTurnover(
   try {
     // Fetch reservations for the property around that date
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations?property_id=${propertyId}&start_date=${date}&end_date=${date}`,
+      `${HOSPITABLE_API}/reservations?${new URLSearchParams({ property_id: propertyId, start_date: date, end_date: date })}`,
       { headers: hospitableHeaders() }
     );
     if (!res.ok) return false;
@@ -213,7 +227,7 @@ export async function sendGuestMessage(
   try {
     console.log(`[Hospitable] Sending message to reservation ${reservationId}`);
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}/messages`,
+      reservationUrl(reservationId, "/messages"),
       {
         method: "POST",
         headers: {
@@ -246,7 +260,7 @@ export async function updateReservationTime(
     console.log(`[Hospitable] Updating ${type} time to ${newTime} for reservation ${reservationId}`);
     const field = type === "checkin" ? "check_in_time" : "check_out_time";
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}`,
+      reservationUrl(reservationId),
       {
         method: "PATCH",
         headers: {

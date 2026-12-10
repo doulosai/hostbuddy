@@ -6,6 +6,7 @@
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { processWebhook } from "../lib/pipeline";
+import { isReservationId } from "../lib/hospitable";
 import type { HostbuddyPayload } from "../lib/types";
 
 const MAX_ACTION_ITEMS = 20;
@@ -33,7 +34,11 @@ function fieldsWithinLimits(
 function validActionItem(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
-  return typeof item.item === "string" && fieldsWithinLimits(item, ACTION_ITEM_TEXT_FIELDS);
+  return (
+    typeof item.item === "string" &&
+    isReservationId(item.reservation_id) &&
+    fieldsWithinLimits(item, ACTION_ITEM_TEXT_FIELDS)
+  );
 }
 
 function validatePayload(body: unknown): body is HostbuddyPayload {
