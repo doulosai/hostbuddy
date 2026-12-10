@@ -32,13 +32,13 @@ function loadData() {
     })
     .catch(function(err) {
       document.getElementById('statsGrid').innerHTML =
-        '<div class="loading-state c12">Failed to load: ' + err.message + '</div>';
+        '<div class="loading-state c12">Failed to load: ' + esc(err.message) + '</div>';
     });
 }
 
 function deleteIssue(id, event) {
   event.stopPropagation();
-  fetch('/api/delete-issue?id=' + id, { method: 'DELETE' })
+  fetch('/api/delete-issue?id=' + encodeURIComponent(id), { method: 'DELETE' })
     .then(function(res) { return res.json(); })
     .then(function(data) {
       if (data.status === 'ok') {
@@ -135,6 +135,26 @@ function buildMetrics(issues) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// Every stored issue field can come from an unauthenticated webhook caller or
+// guest text, so it must pass through this before being concatenated into HTML.
+function esc(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeHttpUrl(url) {
+  try {
+    var parsed = new URL(String(url), window.location.href);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
+  } catch (e) {}
+  return null;
+}
+
 function formatDate(ts) {
   var d = new Date(ts);
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' }) +
@@ -149,7 +169,7 @@ function typeBadge(type) {
 
 function catBadge(cat) {
   var colorMap = { 'CLEANLINESS': 'blue', 'GUEST REQUESTS': 'orange', 'MAINTENANCE': 'red', 'SUPPLY': 'teal', 'OTHER': 'gray' };
-  return '<span class="badge ' + (colorMap[cat] || 'gray') + '">' + cat + '</span>';
+  return '<span class="badge ' + (colorMap[cat] || 'gray') + '">' + esc(cat) + '</span>';
 }
 
 function statCard(label, value, sub, colorClass) {
@@ -191,16 +211,16 @@ function render() {
       var smsColor = issue.sms_sent     ? 'var(--green)' : 'var(--text-3)';
       var tskColor = issue.task_created ? 'var(--green)' : 'var(--text-3)';
       rows +=
-        '<tr data-index="' + i + '" data-id="' + issue.id + '">' +
-        '<td><span class="td-date">'  + formatDate(issue.timestamp) + '</span></td>' +
+        '<tr data-index="' + i + '" data-id="' + esc(issue.id) + '">' +
+        '<td><span class="td-date">'  + esc(formatDate(issue.timestamp)) + '</span></td>' +
         '<td>' + propTag + '</td>' +
-        '<td style="font-size:12.5px;font-weight:500;color:var(--text-2)">' + (issue.guest_name || '—') + '</td>' +
+        '<td style="font-size:12.5px;font-weight:500;color:var(--text-2)">' + esc(issue.guest_name || '—') + '</td>' +
         '<td>' + catBadge(issue.category) + '</td>' +
-        '<td><span class="truncate">' + issue.action_item + '</span></td>' +
+        '<td><span class="truncate">' + esc(issue.action_item) + '</span></td>' +
         '<td>' + typeBadge(issue.task_type) + '</td>' +
         '<td style="text-align:center;font-size:13px;color:' + smsColor + '">' + (issue.sms_sent     ? '✓' : '—') + '</td>' +
         '<td style="text-align:center;font-size:13px;color:' + tskColor + '">' + (issue.task_created ? '✓' : '—') + '</td>' +
-        '<td><button class="del-btn" data-id="' + issue.id + '">✕</button></td>' +
+        '<td><button class="del-btn" data-id="' + esc(issue.id) + '">✕</button></td>' +
         '</tr>';
     });
     document.getElementById('tableContent').innerHTML =
@@ -383,7 +403,7 @@ function renderRepeatRows(clusters, card) {
 
     return '<div style="padding:8px 0;border-bottom:1px solid rgba(0,0,0,0.05);">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">' +
-        '<span style="font-size:12px;font-weight:500;color:var(--text);flex:1;padding-right:10px;line-height:1.4;">' + c.label + '</span>' +
+        '<span style="font-size:12px;font-weight:500;color:var(--text);flex:1;padding-right:10px;line-height:1.4;">' + esc(c.label) + '</span>' +
         '<div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">' +
           propBits.join('') +
           '<span style="font-family:DM Mono,monospace;font-size:12px;font-weight:700;color:' + countColor + ';min-width:28px;text-align:right;">' + countLabel + '</span>' +
@@ -412,22 +432,23 @@ function openModal(index) {
   document.getElementById('modalTitle').textContent = issue.action_item;
 
   var isDelta  = issue.property_id === 'delta-dawn';
-  var propTag  = '<span class="tprop ' + (isDelta ? 'dd' : 'lg') + '">' + issue.property + '</span>';
-  var taskLink = issue.asana_task_url
-    ? '<a class="asana-link" href="' + issue.asana_task_url + '" target="_blank">View in Asana ↗</a>'
+  var propTag  = '<span class="tprop ' + (isDelta ? 'dd' : 'lg') + '">' + esc(issue.property) + '</span>';
+  var taskUrl  = issue.asana_task_url ? safeHttpUrl(issue.asana_task_url) : null;
+  var taskLink = taskUrl
+    ? '<a class="asana-link" href="' + esc(taskUrl) + '" target="_blank" rel="noopener noreferrer">View in Asana ↗</a>'
     : (issue.task_created ? '✓ Created' : '—');
 
   document.getElementById('modalBody').innerHTML =
-    '<div class="reasoning-box">' + issue.claude_reasoning + '</div>' +
-    detailRow('Date',        '<span style="font-family:DM Mono,monospace;font-size:12px">' + new Date(issue.timestamp).toLocaleString('en-US', { timeZone: 'America/New_York' }) + ' ET</span>') +
+    '<div class="reasoning-box">' + esc(issue.claude_reasoning) + '</div>' +
+    detailRow('Date',        '<span style="font-family:DM Mono,monospace;font-size:12px">' + esc(new Date(issue.timestamp).toLocaleString('en-US', { timeZone: 'America/New_York' })) + ' ET</span>') +
     detailRow('Property',    propTag) +
-    detailRow('Guest',       issue.guest_name || '—') +
-    detailRow('Reservation', '<span style="font-family:DM Mono,monospace;font-size:12px;color:var(--text-3)">' + issue.reservation_id + '</span>') +
+    detailRow('Guest',       esc(issue.guest_name || '—')) +
+    detailRow('Reservation', '<span style="font-family:DM Mono,monospace;font-size:12px;color:var(--text-3)">' + esc(issue.reservation_id) + '</span>') +
     detailRow('Category',    catBadge(issue.category)) +
     detailRow('Type',        typeBadge(issue.task_type)) +
-    detailRow('SMS Sent',    issue.sms_sent ? '<span style="color:var(--green);font-weight:600">✓ Sent to ' + issue.notified_contact + '</span>' : '<span style="color:var(--text-3)">Not sent</span>') +
+    detailRow('SMS Sent',    issue.sms_sent ? '<span style="color:var(--green);font-weight:600">✓ Sent to ' + esc(issue.notified_contact) + '</span>' : '<span style="color:var(--text-3)">Not sent</span>') +
     detailRow('Asana Task',  taskLink) +
-    detailRow('Conversation', issue.conversation_length + ' messages from Hospitable');
+    detailRow('Conversation', esc(issue.conversation_length) + ' messages from Hospitable');
 
   document.getElementById('modalOverlay').classList.add('open');
 }
