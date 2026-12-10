@@ -135,11 +135,15 @@ async function routeIssue(
   const property = propertyId ? PROPERTIES[propertyId] : null;
   const result: PipelineResult = { decision };
 
+  // The issues feed is ordered by this time, so it comes from the server clock;
+  // the payload's created_at_utc is caller-controlled and never stored.
+  const recordedAt = new Date().toISOString();
+
   if (!decision.guest_requesting_visit && !decision.issue_needs_attention) {
     console.log("[Pipeline] No action needed — skipping");
     await saveIssue({
       id: randomUUID(),
-      timestamp: actionItem.created_at_utc || new Date().toISOString(),
+      timestamp: recordedAt,
       property: actionItem.property_alias,
       property_id: propertyId ?? "unknown",
       guest_name: actionItem.guest_name,
@@ -242,7 +246,7 @@ async function routeIssue(
 
   await saveIssue({
     id: randomUUID(),
-    timestamp: actionItem.created_at_utc || new Date().toISOString(),
+    timestamp: recordedAt,
     property: actionItem.property_alias,
     property_id: propertyId ?? "unknown",
     guest_name: actionItem.guest_name,
