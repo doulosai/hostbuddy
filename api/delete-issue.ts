@@ -5,11 +5,17 @@
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { deleteIssue } from "../lib/db";
+import { isStaffRequest } from "../lib/staff-auth";
 
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
 ): Promise<void> {
+  // Staff-only: checks Authorization: Bearer DASHBOARD_STAFF_TOKEN (fail-open with a warning while it is unset).
+  if (!isStaffRequest(req)) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
   if (req.method !== "DELETE") {
     res.status(405).json({ error: "Method not allowed" });
     return;
