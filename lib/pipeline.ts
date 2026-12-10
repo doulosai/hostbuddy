@@ -39,12 +39,26 @@ async function processActionItem(
     return await handleCheckInOutRequest(actionItem, isCheckInOut);
   }
 
-  // ── Pet fee detection — check before skipping reservation changes
-  if (isPetFeeRequest(actionItem.item)) {
-    return await handlePetFeeRequest(actionItem);
+  // A pet-fee mention never replaces issue routing: the item is still classified,
+  // logged, and sent to staff, and the fee check runs afterwards.
+  const petFeeSuspected = isPetFeeRequest(actionItem.item);
+  const result = await routeIssue(actionItem);
+
+  if (petFeeSuspected) {
+    try {
+      await handlePetFeeRequest(actionItem);
+    } catch (err) {
+      console.error(`[Pipeline] Pet fee check failed:`, err);
+    }
   }
 
-  // ── Skip other reservation changes
+  return result;
+}
+
+async function routeIssue(
+  actionItem: HostbuddyActionItem
+): Promise<PipelineResult> {
+  // ── Skip reservation changes
   const SKIP_CATEGORIES = ["RESERVATION CHANGES"];
   if (SKIP_CATEGORIES.includes(actionItem.category)) {
     console.log(`[Pipeline] Skipping category: ${actionItem.category}`);
@@ -287,52 +301,43 @@ function isCheckInOutRequest(
   return null;
 }
 
-/** Detect if an action item mentions a pet fee */
+const PET_WORD = /\b(pets?|dogs?|puppy|puppies|cats?|kittens?|animals?)\b/;
+const FEE_WORD = /\b(fees?|deposits?|charge[sd]?|charging)\b/;
+
+/** Detect an explicit pet-fee mention: a whole pet word and a whole fee word */
 function isPetFeeRequest(item: string): boolean {
   const lower = item.toLowerCase();
-  return (
-    (lower.includes("pet") || lower.includes("dog") || lower.includes("cat") ||
-     lower.includes("animal")) &&
-    (lower.includes("fee") || lower.includes("charge") || lower.includes("pay") ||
-     lower.includes("cost") || lower.includes("bring") || lower.includes("staying") ||
-     lower.includes("with us") || lower.includes("coming"))
-  );
+  return PET_WORD.test(lower) && FEE_WORD.test(lower);
 }
 
-/** Handle pet fee — alert business with platform-specific payment link */
-async function handlePetFeeRequest(
-  actionItem: HostbuddyActionItem
-): Promise<PipelineResult> {
-  console.log(`[Pipeline] Pet fee request detected`);
+/**
+ * Alert the business line to collect a pet fee, but only when the booking itself
+ * records a pet. The action item text is guest- or caller-supplied and is never
+ * enough on its own to tell staff to bill the guest.
+ */
+async function handlePetFeeRequest(actionItem: HostbuddyActionItem): Promise<void> {
+  console.log(`[Pipeline] Pet fee mention detected`);
 
-  // Fetch reservation to get platform
-  let paymentUrl = `https://app.hospitable.com/conversations/${actionItem.reservation_id}`;
-  let platformLabel = "hosting platform";
-
-  try {
-    const reservation = await getReservationDetails(actionItem.reservation_id);
-    if (reservation) {
-      paymentUrl = getPaymentRequestUrl(
-        actionItem.reservation_id,
-        reservation.platform,
-        reservation.airbnb_code,
-        reservation.platform_reservation_id
-      );
-      platformLabel = reservation.platform === "unknown" ? "hosting platform" : reservation.platform;
-    }
-  } catch (err) {
-    console.error(`[Pipeline] Failed to fetch reservation for pet fee:`, err);
+  const reservation = await getReservationDetails(actionItem.reservation_id);
+  if (!reservation || reservation.pet_count < 1) {
+    console.log(`[Pipeline] No pet recorded on reservation — pet fee alert not sent`);
+    return;
   }
 
-  // SMS business number with payment link
-  const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
+  const paymentUrl = getPaymentRequestUrl(
+    actionItem.reservation_id,
+    reservation.platform,
+    reservation.airbnb_code,
+    reservation.platform_reservation_id
+  );
+  const platformLabel = reservation.platform === "unknown" ? "hosting platform" : reservation.platform;
+
   await sendSMS(
     BUSINESS_PHONE,
-    `*AI Msg* Pet fee needed for ${actionItem.guest_name} at ${actionItem.property_alias} ($150). Send payment request on ${platformLabel}: ${paymentUrl}`
+    `*AI Msg* Pet fee needed for ${actionItem.guest_name} at ${actionItem.property_alias} ($150). Reservation lists ${reservation.pet_count} pet(s). Send payment request on ${platformLabel}: ${paymentUrl}`
   );
 
   console.log(`[Pipeline] Pet fee alert sent to business number`);
-  return { skipped: false, skip_reason: undefined, decision: undefined };
 }
 
 /** Save check-in/out request as pending for delayed processing */

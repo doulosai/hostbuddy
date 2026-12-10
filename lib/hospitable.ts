@@ -113,6 +113,7 @@ export interface ReservationDetails {
   platform: BookingPlatform;
   airbnb_code: string | null;            // Hospitable `code` field e.g. "HMXZTQ5E3Z"
   platform_reservation_id: string | null;
+  pet_count: number;                     // pets recorded on the booking, 0 when absent
 }
 
 export async function getReservationDetails(
@@ -149,6 +150,11 @@ export async function getReservationDetails(
     // This is the same code Airbnb/VRBO use in their own URLs
     const airbnbCode = data?.data?.code ?? attrs.code ?? null;
 
+    const rawPetCount = data?.data?.guests?.pet_count ?? attrs.guests?.pet_count ?? attrs.pet_count;
+    const petCount = typeof rawPetCount === "number" && Number.isFinite(rawPetCount) && rawPetCount > 0
+      ? Math.floor(rawPetCount)
+      : 0;
+
     return {
       id: reservationId,
       checkin: (attrs.start_date ?? attrs.check_in ?? "").slice(0, 10),
@@ -160,6 +166,7 @@ export async function getReservationDetails(
       platform,
       airbnb_code: airbnbCode,
       platform_reservation_id: platformReservationId,
+      pet_count: petCount,
     };
   } catch (err) {
     console.error("[Hospitable] getReservationDetails error:", err);
