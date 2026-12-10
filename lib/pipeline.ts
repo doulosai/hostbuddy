@@ -5,6 +5,29 @@
 import { getRoutingDecision } from "./claude";
 import { getReservationMessages, getCheckoutDate, getReservationDetails, getPaymentRequestUrl } from "./hospitable";
 import { sendSMS, sendUrgentCallSMS } from "./quo";
+import { oneLine, safeLabel } from "./sanitize";
+
+/**
+ * The model's routing JSON is shaped by guest text, so a contact key it returns
+ * is honored only when it is the property's own contact (the prompt already
+ * says to always route to the contact matching the property). Anything else is
+ * logged and dropped rather than texting someone the property doesn't use.
+ */
+function allowedContact(key: unknown, property: { contactKey: string } | null, what: string) {
+  if (typeof key !== "string" || !Object.prototype.hasOwnProperty.call(TEAM, key)) return null;
+  if (property && key !== property.contactKey) {
+    console.warn(`[Pipeline] Ignoring ${what} contact "${key}" — not the property's contact (${property.contactKey})`);
+    return null;
+  }
+  return TEAM[key];
+}
+
+/** Model-written staff SMS: one line, no links, capped; must keep the *AI Msg* prefix. */
+function safeModelSms(text: unknown): string {
+  const line = oneLine(text, 200);
+  if (!line) return "";
+  return line.startsWith("*AI Msg*") ? line : `*AI Msg* ${line}`;
+}
 import { createTask } from "./asana";
 import { saveIssue, savePendingCheckInOut } from "./db";
 import { TEAM, PROPERTIES, STR_TASKS_PROJECT_GID, STR_TASKS_JORDAN_SECTION_GID, JORDAN_USER_GID } from "./team";
@@ -164,7 +187,7 @@ async function routeIssue(
       : STR_TASKS_JORDAN_SECTION_GID;
 
     const assignee = isHousekeeperTask
-      ? (decision.task_assignee_key ? TEAM[decision.task_assignee_key] : null)
+      ? (decision.task_assignee_key ? allowedContact(decision.task_assignee_key, property, "task") : null)
       : null; // Jordan is assigned via section, not by user GID
 
     if (projectGid) {
@@ -199,11 +222,10 @@ async function routeIssue(
   const shouldSmsHousekeeper = HOUSEKEEPER_SMS_CATEGORIES.includes(effectiveCategoryForSms);
 
   if (shouldSmsHousekeeper && decision.send_sms && decision.sms_to_key) {
-    const recipient = TEAM[decision.sms_to_key];
-    if (recipient?.phone) {
-      const fullMessage = taskUrl
-        ? `${decision.sms_message}\n${taskUrl}`
-        : decision.sms_message;
+    const recipient = allowedContact(decision.sms_to_key, property, "sms");
+    const smsText = safeModelSms(decision.sms_message);
+    if (recipient?.phone && smsText) {
+      const fullMessage = taskUrl ? `${smsText}\n${taskUrl}` : smsText;
       result.sms = await sendSMS(recipient.phone, fullMessage);
       smsSent = result.sms.success;
       notifiedContact = recipient.name;
@@ -211,9 +233,9 @@ async function routeIssue(
   }
 
   if (decision.send_call && decision.call_to_key) {
-    const recipient = TEAM[decision.call_to_key];
+    const recipient = allowedContact(decision.call_to_key, property, "call");
     if (recipient?.phone) {
-      const context = `${actionItem.category} at ${actionItem.property_alias}.`;
+      const context = `${safeLabel(actionItem.category, "Issue")} at ${safeLabel(actionItem.property_alias, "the property")}.`;
       result.call = await sendUrgentCallSMS(recipient.phone, context);
     }
   }
@@ -360,7 +382,7 @@ async function handlePetFeeRequest(actionItem: HostbuddyActionItem): Promise<voi
 
   await sendSMS(
     BUSINESS_PHONE,
-    `*AI Msg* Pet fee needed for ${actionItem.guest_name} at ${actionItem.property_alias} ($150). Reservation lists ${reservation.pet_count} pet(s). Send payment request on ${platformLabel}: ${paymentUrl}`
+    `*AI Msg* Pet fee needed for ${safeLabel(actionItem.guest_name)} at ${safeLabel(actionItem.property_alias, "the property")} ($150). Reservation lists ${reservation.pet_count} pet(s). Send payment request on ${platformLabel}: ${paymentUrl}`
   );
 
   console.log(`[Pipeline] Pet fee alert sent to business number`);

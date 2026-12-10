@@ -1,3 +1,4 @@
+import { safeCode } from "./sanitize";
 /**
  * lib/hospitable.ts
  *
@@ -276,7 +277,8 @@ export function getPaymentRequestUrl(
   reservationCode: string | null,
   platformReservationId: string | null
 ): string {
-  const code = reservationCode ?? platformReservationId;
+  const code = safeCode(reservationCode) ?? safeCode(platformReservationId);
+  const hospId = safeCode(reservationId);
   switch (platform) {
     case "airbnb":
       return code
@@ -289,8 +291,8 @@ export function getPaymentRequestUrl(
     case "booking.com":
       return `https://admin.booking.com/hotel/hoteladmin/reservations.html`;
     case "direct":
-      return `https://app.hospitable.com/conversations/${reservationId}`;
+      return hospId ? `https://app.hospitable.com/conversations/${hospId}` : `https://app.hospitable.com/conversations`;
     default:
-      return `https://app.hospitable.com/conversations/${reservationId}`;
+      return hospId ? `https://app.hospitable.com/conversations/${hospId}` : `https://app.hospitable.com/conversations`;
   }
 }
