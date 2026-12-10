@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "dev": "vercel dev",
-    "deploy": "vercel deploy --prod"
+    "deploy": "vercel deploy --prod",
+    "test:checkin-queue": "tsc --outDir .test-build --rootDir . --noCheck && node --test --test-concurrency=1 tests/checkin-queue-dos.test.cjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.51.0",
@@ -13,6 +14,7 @@
   },
   "devDependencies": {
     "@vercel/node": "^5.1.0",
+    "pg": "^8.23.1",
     "typescript": "^5.8.0"
   },
   "engines": {
