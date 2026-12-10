@@ -5,6 +5,7 @@
 import { getRoutingDecision } from "./claude";
 import { getReservationMessages, getCheckoutDate, getReservationDetails, getPaymentRequestUrl } from "./hospitable";
 import { sendSMS, sendUrgentCallSMS } from "./quo";
+import { propertyLabel, safeCategory, safeFirstName, safeReservationId } from "./sanitize";
 import { createTask } from "./asana";
 import { saveIssue, savePendingCheckInOut } from "./db";
 import { TEAM, PROPERTIES, STR_TASKS_PROJECT_GID, STR_TASKS_JORDAN_SECTION_GID, JORDAN_USER_GID } from "./team";
@@ -173,7 +174,7 @@ async function processActionItem(
   if (decision.send_call && decision.call_to_key) {
     const recipient = TEAM[decision.call_to_key];
     if (recipient?.phone) {
-      const context = `${actionItem.category} at ${actionItem.property_alias}.`;
+      const context = `${safeCategory(actionItem.category)} at ${propertyLabel(propertyId)}.`;
       result.call = await sendUrgentCallSMS(recipient.phone, context);
     }
   }
@@ -288,14 +289,15 @@ async function handlePetFeeRequest(
   console.log(`[Pipeline] Pet fee request detected`);
 
   // Fetch reservation to get platform
-  let paymentUrl = `https://app.hospitable.com/conversations/${actionItem.reservation_id}`;
+  const stayId = safeReservationId(actionItem.reservation_id);
+  let paymentUrl = stayId ? `https://app.hospitable.com/conversations/${stayId}` : "https://app.hospitable.com/conversations";
   let platformLabel = "hosting platform";
 
   try {
-    const reservation = await getReservationDetails(actionItem.reservation_id);
+    const reservation = stayId ? await getReservationDetails(stayId) : null;
     if (reservation) {
       paymentUrl = getPaymentRequestUrl(
-        actionItem.reservation_id,
+        stayId!,
         reservation.platform,
         reservation.airbnb_code,
         reservation.platform_reservation_id
@@ -310,7 +312,7 @@ async function handlePetFeeRequest(
   const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
   await sendSMS(
     BUSINESS_PHONE,
-    `*AI Msg* Pet fee needed for ${actionItem.guest_name} at ${actionItem.property_alias} ($150). Send payment request on ${platformLabel}: ${paymentUrl}`
+    `*AI Msg* Pet fee needed for ${safeFirstName(actionItem.guest_name)} at ${propertyLabel(propertyId)} ($150). Send payment request on ${platformLabel}: ${paymentUrl}`
   );
 
   console.log(`[Pipeline] Pet fee alert sent to business number`);
@@ -325,7 +327,7 @@ async function handleCheckInOutRequest(
   console.log(`[Pipeline] Check-in/out request detected: ${type}`);
 
   const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
-  const firstName = actionItem.guest_name.split(" ")[0];
+  const firstName = safeFirstName(actionItem.guest_name, "there");
 
   // Process after 7 minutes
   const processAfter = new Date(Date.now() + 7 * 60 * 1000).toISOString();
