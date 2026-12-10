@@ -18,6 +18,13 @@ import { TEAM, PROPERTIES } from "./team";
 import { resolvePropertyId } from "./pipeline";
 import { claimCheckInOut, markCheckInOutProcessed, updatePendingFee } from "./db";
 import type { PendingCheckInOut } from "./types";
+import { safeCode, safeLabel } from "./sanitize";
+
+/** Airbnb stay link built only from a plain reservation code. */
+function stayLink(code: unknown): string {
+  const c = safeCode(code);
+  return c ? `https://www.airbnb.com/hosting/stay/${c}` : "https://www.airbnb.com/hosting/reservations";
+}
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -69,14 +76,14 @@ async function handleEarlyCheckin(
     // Message guest — can't guarantee but will try
     await sendGuestMessage(
       pending.reservation_id,
-      `Hi ${pending.guest_first_name}! We do have a checkout that morning so we can't guarantee early access, but if our housekeeping team finishes ahead of schedule we'll get you in right away. We'll keep you posted!`
+      `Hi ${safeLabel(pending.guest_first_name, "there")}! We do have a checkout that morning so we can't guarantee early access, but if our housekeeping team finishes ahead of schedule we'll get you in right away. We'll keep you posted!`
     );
 
     // SMS housekeeper
     if (housekeeper?.phone) {
       await sendSMS(
         housekeeper.phone,
-        `*AI Msg* Hi! The guest at ${pending.property_alias} is requesting early check-in. We told them we have a same-day checkout and made no promises, but please let us know when you finish and we'll send them right in. Thank you!`
+        `*AI Msg* Hi! The guest at ${safeLabel(pending.property_alias, "the property")} is requesting early check-in. We told them we have a same-day checkout and made no promises, but please let us know when you finish and we'll send them right in. Thank you!`
       );
     }
 
@@ -98,7 +105,7 @@ async function handleEarlyCheckin(
   if (housekeeper?.phone) {
     await sendSMS(
       housekeeper.phone,
-      `*AI Msg* Hi! ${pending.guest_name} at ${pending.property_alias} is requesting early check-in.${timeNote} Is the property ready now, or what time do you estimate it'll be ready? Please reply with a time or "ready now".`
+      `*AI Msg* Hi! ${safeLabel(pending.guest_name)} at ${safeLabel(pending.property_alias, "the property")} is requesting early check-in.${timeNote} Is the property ready now, or what time do you estimate it'll be ready? Please reply with a time or "ready now".`
     );
   }
 
@@ -124,7 +131,7 @@ async function handleLateCheckout(
   if (sameDayTurnover) {
     await sendGuestMessage(
       pending.reservation_id,
-      `Hi ${pending.guest_first_name}! Unfortunately we aren't able to accommodate a late checkout that day as we have guests checking in. We hope you had a wonderful stay and we'd love to host you again!`
+      `Hi ${safeLabel(pending.guest_first_name, "there")}! Unfortunately we aren't able to accommodate a late checkout that day as we have guests checking in. We hope you had a wonderful stay and we'd love to host you again!`
     );
     console.log(`[CheckInOut] Late checkout declined — same-day check-in`);
     return;
@@ -135,7 +142,7 @@ async function handleLateCheckout(
   if (!requestedTime) {
     await sendGuestMessage(
       pending.reservation_id,
-      `Hi ${pending.guest_first_name}! We'd love to let you stay a little longer — it's $25 per hour past 10am, up to ${formatTime(MAX_LATE_CHECKOUT)}. What time were you hoping to check out?`
+      `Hi ${safeLabel(pending.guest_first_name, "there")}! We'd love to let you stay a little longer — it's $25 per hour past 10am, up to ${formatTime(MAX_LATE_CHECKOUT)}. What time were you hoping to check out?`
     );
     console.log(`[CheckInOut] Asked guest for requested checkout time`);
     return;
@@ -148,16 +155,16 @@ async function handleLateCheckout(
 
   await sendGuestMessage(
     pending.reservation_id,
-    `Hi ${pending.guest_first_name}! You're all set for a ${formatTime(requestedTime)} checkout. The late checkout fee is $${fee} ($25/hr). We'll send a payment request shortly!`
+    `Hi ${safeLabel(pending.guest_first_name, "there")}! You're all set for a ${formatTime(requestedTime)} checkout. The late checkout fee is $${fee} ($25/hr). We'll send a payment request shortly!`
   );
 
   if (housekeeper?.phone) {
-    await sendSMS(housekeeper.phone, `*AI Msg* Heads up — ${pending.property_alias} checkout moved to ${formatTime(requestedTime)} (${pending.guest_name}).`);
+    await sendSMS(housekeeper.phone, `*AI Msg* Heads up — ${safeLabel(pending.property_alias, "the property")} checkout moved to ${formatTime(requestedTime)} (${safeLabel(pending.guest_name)}).`);
   }
 
   await sendSMS(
     BUSINESS_PHONE,
-    `*AI Msg* Late checkout approved for ${pending.guest_name} at ${pending.property_alias} — ${formatTime(requestedTime)} (${hoursLate}hr${hoursLate > 1 ? "s" : ""}, $${fee}). Send payment request: https://www.airbnb.com/hosting/stay/${pending.reservation_id}`
+    `*AI Msg* Late checkout approved for ${safeLabel(pending.guest_name)} at ${safeLabel(pending.property_alias, "the property")} — ${formatTime(requestedTime)} (${hoursLate}hr${hoursLate > 1 ? "s" : ""}, $${fee}). Send payment request: ${stayLink(pending.reservation_id)}`
   );
 
   console.log(`[CheckInOut] Late checkout processed — ${requestedTime}, fee: $${fee}`);
@@ -247,7 +254,7 @@ Respond ONLY with valid JSON:
     }
     await sendGuestMessage(
       pending.reservation_id,
-      `Hi ${pending.guest_first_name}! Great news, the housekeeping team is finished — you're welcome to head over whenever you're ready!`
+      `Hi ${safeLabel(pending.guest_first_name, "there")}! Great news, the housekeeping team is finished — you're welcome to head over whenever you're ready!`
     );
     await markCheckInOutProcessed(pending.id, "processed");
     console.log(`[CheckInOut] Cleaner confirmed ready at or after standard check-in — no reservation change`);
@@ -263,7 +270,7 @@ Respond ONLY with valid JSON:
     // Tell guest estimated time — don't update lock yet
     await sendGuestMessage(
       pending.reservation_id,
-      `Hi ${pending.guest_first_name}! Our housekeeping team estimates the property will be ready around ${formatTime(readyTime)}. We'll send you a confirmation as soon as it's done!`
+      `Hi ${safeLabel(pending.guest_first_name, "there")}! Our housekeeping team estimates the property will be ready around ${formatTime(readyTime)}. We'll send you a confirmation as soon as it's done!`
     );
     // Store the updated estimate — stay awaiting_cleaner for the next reply
     await updatePendingFee(pending.id, readyTime, fee);
@@ -281,7 +288,7 @@ Respond ONLY with valid JSON:
 
   await sendGuestMessage(
     pending.reservation_id,
-    `Hi ${pending.guest_first_name}! Great news, the housekeeping team is finished — you're welcome to head over whenever you're ready!`
+    `Hi ${safeLabel(pending.guest_first_name, "there")}! Great news, the housekeeping team is finished — you're welcome to head over whenever you're ready!`
   );
 
   if (fee > 0) {
@@ -289,7 +296,7 @@ Respond ONLY with valid JSON:
     const airbnbCode = reservationDetails?.airbnb_code ?? pending.reservation_id;
     await sendSMS(
       BUSINESS_PHONE,
-      `*AI Msg* Early check-in fee due for ${pending.guest_name} at ${pending.property_alias} — checked in at ${formatTime(readyTime)} (${hoursEarly}hr${hoursEarly > 1 ? "s" : ""}, $${fee}). Send payment request: https://www.airbnb.com/hosting/stay/${airbnbCode}`
+      `*AI Msg* Early check-in fee due for ${safeLabel(pending.guest_name)} at ${safeLabel(pending.property_alias, "the property")} — checked in at ${formatTime(readyTime)} (${hoursEarly}hr${hoursEarly > 1 ? "s" : ""}, $${fee}). Send payment request: ${stayLink(airbnbCode)}`
     );
   }
 
