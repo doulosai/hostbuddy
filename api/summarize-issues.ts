@@ -10,6 +10,21 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+const MAX_SUMMARY_GROUPS = 10;
+const MAX_SUMMARY_GROUP_ITEMS = 20;
+const MAX_TEXT_CHARS = 2000;
+
+function validGroups(groups: unknown[]): groups is string[][] {
+  if (groups.length > MAX_SUMMARY_GROUPS) return false;
+  return groups.every(
+    (g) =>
+      Array.isArray(g) &&
+      g.length > 0 &&
+      g.length <= MAX_SUMMARY_GROUP_ITEMS &&
+      g.every((s) => typeof s === "string" && s.length <= MAX_TEXT_CHARS)
+  );
+}
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -19,10 +34,16 @@ export default async function handler(
     return;
   }
 
-  const { groups } = req.body as { groups: string[][] };
+  const groups = (req.body as { groups?: unknown } | undefined)?.groups;
 
-  if (!groups || !groups.length) {
+  if (!Array.isArray(groups) || !groups.length) {
     res.status(400).json({ error: "Missing groups" });
+    return;
+  }
+  if (!validGroups(groups)) {
+    res.status(400).json({
+      error: `At most ${MAX_SUMMARY_GROUPS} groups of at most ${MAX_SUMMARY_GROUP_ITEMS} strings, each at most ${MAX_TEXT_CHARS} characters`,
+    });
     return;
   }
 

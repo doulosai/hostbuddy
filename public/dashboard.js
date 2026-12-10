@@ -19,8 +19,15 @@ function categoryColor(cat) {
 
 // ── Data loading ──────────────────────────────────────────────────────────────
 
+// Matches the server's page cap in lib/db.ts; the dashboard shows the newest page only.
+var ISSUE_PAGE_SIZE = 50;
+var MAX_CLUSTERED_ISSUES = 50;
+var MAX_SUMMARY_GROUPS = 10;
+var MAX_SUMMARY_GROUP_ITEMS = 20;
+var MAX_SUMMARY_TEXT_CHARS = 2000;
+
 function loadData() {
-  fetch('/api/issues')
+  fetch('/api/issues?limit=' + ISSUE_PAGE_SIZE)
     .then(function(res) { return res.json(); })
     .then(function(data) {
       allIssues = (data.issues || []).filter(function(i) {
@@ -288,7 +295,10 @@ function renderRepeatIssues(issues) {
   var STOPWORDS = /\b(the|a|an|is|are|was|not|and|or|in|at|to|of|for|it|that|this|with|has|have|been|guest|said|says|asking|asked|please|would|could|can|need|needs|check|working|didnt|isnt|wont|doesnt|there|they|them|their|from|out|up|on|we|us|our|you|your|he|she|reported|flagged|noted|issue|issues|problem|problems|about|also|just|very|some|more|been|were|when|then|but|all|its)\b/gi;
 
   var OPERATIONAL = ['MAINTENANCE', 'SUPPLY', 'CLEANLINESS'];
-  var operational = issues.filter(function(i) { return OPERATIONAL.includes(i.category); });
+  var operational = issues
+    .filter(function(i) { return OPERATIONAL.includes(i.category); })
+    .sort(function(a, b) { return String(b.timestamp).localeCompare(String(a.timestamp)); })
+    .slice(0, MAX_CLUSTERED_ISSUES);
 
   if (!operational.length) {
     card.innerHTML =
@@ -336,8 +346,10 @@ function renderRepeatIssues(issues) {
   renderRepeatRows(clusters, card);
 
   // Ask Claude (via server endpoint) to summarize each cluster
-  var groups = clusters.slice(0, 10).map(function(c) {
-    return c.issues.map(function(i) { return i.action_item; });
+  var groups = clusters.slice(0, MAX_SUMMARY_GROUPS).map(function(c) {
+    return c.issues.slice(0, MAX_SUMMARY_GROUP_ITEMS).map(function(i) {
+      return String(i.action_item || '').slice(0, MAX_SUMMARY_TEXT_CHARS);
+    });
   });
 
   fetch('/api/summarize-issues', {
