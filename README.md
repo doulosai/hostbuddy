@@ -99,7 +99,7 @@ npx vercel env add QUO_API_KEY
 In HostbuddyAI settings → Webhooks → New webhook:
 
 - **URL:** `https://your-project.vercel.app/api/hostbuddy-webhook`
-- **Secret:** whatever you put in `HOSTBUDDY_WEBHOOK_SECRET`
+- **Secret:** whatever you put in `HOSTBUDDY_WEBHOOK_SECRET` (sent as the `x-hostbuddy-signature` HMAC). If there is no secret field, append `?token=<HOSTBUDDY_WEBHOOK_SECRET>` to the URL instead — unauthenticated requests get a 401.
 - **Events:** Select maintenance, guest issues, safety alerts — whatever HostbuddyAI exposes
 
 ### 7. Test end-to-end
