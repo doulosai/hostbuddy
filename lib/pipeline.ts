@@ -67,7 +67,7 @@ export async function processWebhook(
       results.push({ skipped: true, skip_reason: `Action item status is not "${OPEN_ITEM_STATUS}"` });
       continue;
     }
-    const result = await processActionItem(actionItem);
+    const result = await processActionItem(actionItem, new Date().toISOString());
     results.push(result);
   }
   return results;
@@ -77,21 +77,24 @@ function describeValue(value: unknown): string {
   return typeof value === "string" ? JSON.stringify(value.slice(0, 50)) : typeof value;
 }
 
+// receivedAt is the issue timestamp and the feed's sort key. The intake is unauthenticated,
+// so it is the server's receipt time and never the caller-supplied created_at_utc.
 async function processActionItem(
-  actionItem: HostbuddyActionItem
+  actionItem: HostbuddyActionItem,
+  receivedAt: string
 ): Promise<PipelineResult> {
   console.log(`[Pipeline] Action item: "${actionItem.item.slice(0, 80)}"`);
 
   // ── Check-in/out requests: save as pending, GitHub Action processes after delay
   const isCheckInOut = isCheckInOutRequest(actionItem.item);
   if (isCheckInOut) {
-    return await handleCheckInOutRequest(actionItem, isCheckInOut);
+    return await handleCheckInOutRequest(actionItem, isCheckInOut, receivedAt);
   }
 
   // A pet-fee mention never replaces issue routing: the item is still classified,
   // logged, and sent to staff, and the fee check runs afterwards.
   const petFeeSuspected = isPetFeeRequest(actionItem.item);
-  const result = await routeIssue(actionItem);
+  const result = await routeIssue(actionItem, receivedAt);
 
   if (petFeeSuspected) {
     try {
@@ -105,7 +108,8 @@ async function processActionItem(
 }
 
 async function routeIssue(
-  actionItem: HostbuddyActionItem
+  actionItem: HostbuddyActionItem,
+  receivedAt: string
 ): Promise<PipelineResult> {
   // ── Skip reservation changes
   const SKIP_CATEGORIES = ["RESERVATION CHANGES"];
@@ -139,7 +143,7 @@ async function routeIssue(
     console.log("[Pipeline] No action needed — skipping");
     await saveIssue({
       id: randomUUID(),
-      timestamp: actionItem.created_at_utc || new Date().toISOString(),
+      timestamp: receivedAt,
       property: actionItem.property_alias,
       property_id: propertyId ?? "unknown",
       guest_name: actionItem.guest_name,
@@ -242,7 +246,7 @@ async function routeIssue(
 
   await saveIssue({
     id: randomUUID(),
-    timestamp: actionItem.created_at_utc || new Date().toISOString(),
+    timestamp: receivedAt,
     property: actionItem.property_alias,
     property_id: propertyId ?? "unknown",
     guest_name: actionItem.guest_name,
@@ -391,7 +395,8 @@ async function handlePetFeeRequest(actionItem: HostbuddyActionItem): Promise<voi
 /** Save check-in/out request as pending for delayed processing */
 async function handleCheckInOutRequest(
   actionItem: HostbuddyActionItem,
-  type: "early_checkin" | "late_checkout"
+  type: "early_checkin" | "late_checkout",
+  receivedAt: string
 ): Promise<PipelineResult> {
   console.log(`[Pipeline] Check-in/out request detected: ${type}`);
 
@@ -425,7 +430,7 @@ async function handleCheckInOutRequest(
     try {
       await saveIssue({
         id: randomUUID(),
-        timestamp: actionItem.created_at_utc || new Date().toISOString(),
+        timestamp: receivedAt,
         property: actionItem.property_alias,
         property_id: propertyId ?? "unknown",
         guest_name: actionItem.guest_name,
