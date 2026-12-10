@@ -16,7 +16,7 @@ import {
 import { sendSMS } from "./quo";
 import { TEAM, PROPERTIES } from "./team";
 import { resolvePropertyId } from "./pipeline";
-import { markCheckInOutProcessed, updatePendingFee } from "./db";
+import { claimCheckInOut, markCheckInOutProcessed, updatePendingFee } from "./db";
 import type { PendingCheckInOut } from "./types";
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -234,6 +234,10 @@ Respond ONLY with valid JSON:
       return;
     }
     // Ready at or after the standard check-in time: the existing lock schedule already applies.
+    if (!(await claimCheckInOut(pending.id, "awaiting_cleaner"))) {
+      console.log(`[CheckInOut] ${pending.id} already claimed by another reply — skipping`);
+      return;
+    }
     await sendGuestMessage(
       pending.reservation_id,
       `Hi ${pending.guest_first_name}! Great news, the housekeeping team is finished — you're welcome to head over whenever you're ready!`
@@ -261,6 +265,11 @@ Respond ONLY with valid JSON:
   }
 
   // READY — update reservation, message guest, SMS business if fee applies
+  if (!(await claimCheckInOut(pending.id, "awaiting_cleaner"))) {
+    console.log(`[CheckInOut] ${pending.id} already claimed by another reply — skipping`);
+    return;
+  }
+
   await updateReservationTime(pending.reservation_id, "checkin", readyTime);
 
   await sendGuestMessage(

@@ -8,7 +8,7 @@
  */
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { getPendingCheckInOuts, markCheckInOutProcessed } from "../lib/db";
+import { claimCheckInOut, getPendingCheckInOuts, markCheckInOutProcessed } from "../lib/db";
 import { processCheckInOut } from "../lib/checkinout";
 import { createHash, timingSafeEqual } from "node:crypto";
 
@@ -44,8 +44,14 @@ export default async function handler(
 
     let processed = 0;
     let failed = 0;
+    let skipped = 0;
 
     for (const item of pending) {
+      if (!(await claimCheckInOut(item.id, "pending"))) {
+        console.log(`[ProcessPending] ${item.id} already claimed by another run — skipping`);
+        skipped++;
+        continue;
+      }
       try {
         await processCheckInOut(item);
         await markCheckInOutProcessed(item.id, "processed");
@@ -57,8 +63,8 @@ export default async function handler(
       }
     }
 
-    console.log(`[ProcessPending] Done: ${processed} processed, ${failed} failed`);
-    res.status(200).json({ status: "ok", processed, failed });
+    console.log(`[ProcessPending] Done: ${processed} processed, ${failed} failed, ${skipped} skipped`);
+    res.status(200).json({ status: "ok", processed, failed, skipped });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[ProcessPending] Error:", msg);
