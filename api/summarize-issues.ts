@@ -10,6 +10,37 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+// The dashboard sends at most 10 clusters and asks for 4–7 word labels.
+const MAX_GROUPS = 10;
+const MAX_LABEL_CHARS = 80;
+
+function isStringGroups(value: unknown): value is string[][] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (g) => Array.isArray(g) && g.length > 0 && g.every((item) => typeof item === "string")
+    )
+  );
+}
+
+// Model output is untrusted: it is steered by guest-supplied issue text.
+function parseLabels(raw: string, expected: number): string[] | null {
+  const cleaned = raw.replace(/```json\n?|```\n?/g, "").trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed.length !== expected) return null;
+  for (const label of parsed) {
+    if (typeof label !== "string" || label.length === 0 || label.length > MAX_LABEL_CHARS) {
+      return null;
+    }
+  }
+  return parsed as string[];
+}
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -19,10 +50,14 @@ export default async function handler(
     return;
   }
 
-  const { groups } = req.body as { groups: string[][] };
+  const groups = (req.body as { groups?: unknown } | undefined)?.groups;
 
-  if (!groups || !groups.length) {
+  if (!Array.isArray(groups) || !groups.length) {
     res.status(400).json({ error: "Missing groups" });
+    return;
+  }
+  if (groups.length > MAX_GROUPS || !isStringGroups(groups)) {
+    res.status(400).json({ error: `groups must be 1-${MAX_GROUPS} non-empty arrays of strings` });
     return;
   }
 
@@ -55,8 +90,13 @@ Respond ONLY with a JSON array of strings, one per group, no explanation, no mar
     });
 
     const raw = response.content[0].type === "text" ? response.content[0].text : "[]";
-    const cleaned = raw.replace(/```json\n?|```\n?/g, "").trim();
-    const labels = JSON.parse(cleaned);
+    const labels = parseLabels(raw, groups.length);
+
+    if (!labels) {
+      console.error("[Summarize] Rejected malformed model response");
+      res.status(422).json({ error: "Model returned an invalid summary" });
+      return;
+    }
 
     res.status(200).json({ labels });
   } catch (err) {

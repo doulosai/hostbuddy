@@ -17,6 +17,28 @@ function categoryColor(cat) {
   return CATEGORY_COLORS[cat] || '#9ca3af';
 }
 
+// Every value from the API or the model is untrusted and must pass through
+// this before being concatenated into markup.
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeHttpUrl(value) {
+  try {
+    var url = new URL(String(value), window.location.href);
+    return (url.protocol === 'https:' || url.protocol === 'http:') ? url.href : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+var MAX_SUMMARY_LABEL_CHARS = 80;
+
 // ── Data loading ──────────────────────────────────────────────────────────────
 
 function loadData() {
@@ -32,13 +54,13 @@ function loadData() {
     })
     .catch(function(err) {
       document.getElementById('statsGrid').innerHTML =
-        '<div class="loading-state c12">Failed to load: ' + err.message + '</div>';
+        '<div class="loading-state c12">Failed to load: ' + escapeHtml(err.message) + '</div>';
     });
 }
 
 function deleteIssue(id, event) {
   event.stopPropagation();
-  fetch('/api/delete-issue?id=' + id, { method: 'DELETE' })
+  fetch('/api/delete-issue?id=' + encodeURIComponent(id), { method: 'DELETE' })
     .then(function(res) { return res.json(); })
     .then(function(data) {
       if (data.status === 'ok') {
@@ -149,13 +171,13 @@ function typeBadge(type) {
 
 function catBadge(cat) {
   var colorMap = { 'CLEANLINESS': 'blue', 'GUEST REQUESTS': 'orange', 'MAINTENANCE': 'red', 'SUPPLY': 'teal', 'OTHER': 'gray' };
-  return '<span class="badge ' + (colorMap[cat] || 'gray') + '">' + cat + '</span>';
+  return '<span class="badge ' + (colorMap[cat] || 'gray') + '">' + escapeHtml(cat) + '</span>';
 }
 
 function statCard(label, value, sub, colorClass) {
-  return '<div class="card c3"><div class="clabel">' + label + '</div>' +
-    '<div class="cvalue ' + colorClass + '">' + value + '</div>' +
-    '<div class="csub">' + sub + '</div></div>';
+  return '<div class="card c3"><div class="clabel">' + escapeHtml(label) + '</div>' +
+    '<div class="cvalue ' + colorClass + '">' + escapeHtml(value) + '</div>' +
+    '<div class="csub">' + escapeHtml(sub) + '</div></div>';
 }
 
 function detailRow(label, value) {
@@ -191,16 +213,16 @@ function render() {
       var smsColor = issue.sms_sent     ? 'var(--green)' : 'var(--text-3)';
       var tskColor = issue.task_created ? 'var(--green)' : 'var(--text-3)';
       rows +=
-        '<tr data-index="' + i + '" data-id="' + issue.id + '">' +
-        '<td><span class="td-date">'  + formatDate(issue.timestamp) + '</span></td>' +
+        '<tr data-index="' + i + '" data-id="' + escapeHtml(issue.id) + '">' +
+        '<td><span class="td-date">'  + escapeHtml(formatDate(issue.timestamp)) + '</span></td>' +
         '<td>' + propTag + '</td>' +
-        '<td style="font-size:12.5px;font-weight:500;color:var(--text-2)">' + (issue.guest_name || '—') + '</td>' +
+        '<td style="font-size:12.5px;font-weight:500;color:var(--text-2)">' + escapeHtml(issue.guest_name || '—') + '</td>' +
         '<td>' + catBadge(issue.category) + '</td>' +
-        '<td><span class="truncate">' + issue.action_item + '</span></td>' +
+        '<td><span class="truncate">' + escapeHtml(issue.action_item) + '</span></td>' +
         '<td>' + typeBadge(issue.task_type) + '</td>' +
         '<td style="text-align:center;font-size:13px;color:' + smsColor + '">' + (issue.sms_sent     ? '✓' : '—') + '</td>' +
         '<td style="text-align:center;font-size:13px;color:' + tskColor + '">' + (issue.task_created ? '✓' : '—') + '</td>' +
-        '<td><button class="del-btn" data-id="' + issue.id + '">✕</button></td>' +
+        '<td><button class="del-btn" data-id="' + escapeHtml(issue.id) + '">✕</button></td>' +
         '</tr>';
     });
     document.getElementById('tableContent').innerHTML =
@@ -347,8 +369,11 @@ function renderRepeatIssues(issues) {
   })
   .then(function(res) { return res.json(); })
   .then(function(data) {
-    var labels = data.labels || [];
-    clusters.forEach(function(c, i) { if (labels[i]) c.label = labels[i]; });
+    var labels = data && Array.isArray(data.labels) ? data.labels : [];
+    clusters.forEach(function(c, i) {
+      var label = labels[i];
+      if (typeof label === 'string' && label && label.length <= MAX_SUMMARY_LABEL_CHARS) c.label = label;
+    });
     renderRepeatRows(clusters, card);
   })
   .catch(function() {
@@ -383,7 +408,7 @@ function renderRepeatRows(clusters, card) {
 
     return '<div style="padding:8px 0;border-bottom:1px solid rgba(0,0,0,0.05);">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">' +
-        '<span style="font-size:12px;font-weight:500;color:var(--text);flex:1;padding-right:10px;line-height:1.4;">' + c.label + '</span>' +
+        '<span style="font-size:12px;font-weight:500;color:var(--text);flex:1;padding-right:10px;line-height:1.4;">' + escapeHtml(c.label) + '</span>' +
         '<div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">' +
           propBits.join('') +
           '<span style="font-family:DM Mono,monospace;font-size:12px;font-weight:700;color:' + countColor + ';min-width:28px;text-align:right;">' + countLabel + '</span>' +
@@ -412,22 +437,23 @@ function openModal(index) {
   document.getElementById('modalTitle').textContent = issue.action_item;
 
   var isDelta  = issue.property_id === 'delta-dawn';
-  var propTag  = '<span class="tprop ' + (isDelta ? 'dd' : 'lg') + '">' + issue.property + '</span>';
-  var taskLink = issue.asana_task_url
-    ? '<a class="asana-link" href="' + issue.asana_task_url + '" target="_blank">View in Asana ↗</a>'
+  var propTag  = '<span class="tprop ' + (isDelta ? 'dd' : 'lg') + '">' + escapeHtml(issue.property) + '</span>';
+  var asanaUrl = issue.asana_task_url ? safeHttpUrl(issue.asana_task_url) : null;
+  var taskLink = asanaUrl
+    ? '<a class="asana-link" href="' + escapeHtml(asanaUrl) + '" target="_blank" rel="noopener noreferrer">View in Asana ↗</a>'
     : (issue.task_created ? '✓ Created' : '—');
 
   document.getElementById('modalBody').innerHTML =
-    '<div class="reasoning-box">' + issue.claude_reasoning + '</div>' +
-    detailRow('Date',        '<span style="font-family:DM Mono,monospace;font-size:12px">' + new Date(issue.timestamp).toLocaleString('en-US', { timeZone: 'America/New_York' }) + ' ET</span>') +
+    '<div class="reasoning-box">' + escapeHtml(issue.claude_reasoning) + '</div>' +
+    detailRow('Date',        '<span style="font-family:DM Mono,monospace;font-size:12px">' + escapeHtml(new Date(issue.timestamp).toLocaleString('en-US', { timeZone: 'America/New_York' })) + ' ET</span>') +
     detailRow('Property',    propTag) +
-    detailRow('Guest',       issue.guest_name || '—') +
-    detailRow('Reservation', '<span style="font-family:DM Mono,monospace;font-size:12px;color:var(--text-3)">' + issue.reservation_id + '</span>') +
+    detailRow('Guest',       escapeHtml(issue.guest_name || '—')) +
+    detailRow('Reservation', '<span style="font-family:DM Mono,monospace;font-size:12px;color:var(--text-3)">' + escapeHtml(issue.reservation_id) + '</span>') +
     detailRow('Category',    catBadge(issue.category)) +
     detailRow('Type',        typeBadge(issue.task_type)) +
-    detailRow('SMS Sent',    issue.sms_sent ? '<span style="color:var(--green);font-weight:600">✓ Sent to ' + issue.notified_contact + '</span>' : '<span style="color:var(--text-3)">Not sent</span>') +
+    detailRow('SMS Sent',    issue.sms_sent ? '<span style="color:var(--green);font-weight:600">✓ Sent to ' + escapeHtml(issue.notified_contact) + '</span>' : '<span style="color:var(--text-3)">Not sent</span>') +
     detailRow('Asana Task',  taskLink) +
-    detailRow('Conversation', issue.conversation_length + ' messages from Hospitable');
+    detailRow('Conversation', escapeHtml(issue.conversation_length) + ' messages from Hospitable');
 
   document.getElementById('modalOverlay').classList.add('open');
 }
