@@ -273,6 +273,20 @@ export async function getPendingCheckInOuts(): Promise<import("./types").Pending
   }));
 }
 
+/**
+ * Atomically move a row from `from` to 'processing'. Returns true only for the
+ * single caller whose update matched; everyone else must skip the row.
+ */
+export async function claimCheckInOut(id: string, from: "pending" | "awaiting_cleaner"): Promise<boolean> {
+  const db = sql();
+  const rows = await db`
+    UPDATE pending_checkinout SET status = 'processing'
+    WHERE id = ${id} AND status = ${from}
+    RETURNING id
+  `;
+  return rows.length === 1;
+}
+
 export async function markCheckInOutProcessed(id: string, status: "processed" | "failed" | "awaiting_cleaner"): Promise<void> {
   const db = sql();
   await db`UPDATE pending_checkinout SET status = ${status} WHERE id = ${id}`;

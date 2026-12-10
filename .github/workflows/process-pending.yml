@@ -5,6 +5,12 @@ on:
     - cron: '*/5 * * * *'  # Every 5 minutes
   workflow_dispatch:          # Allow manual trigger for testing
 
+# Queue a new run behind the one in flight. Cancelling would not stop the
+# processor request the in-flight curl already sent.
+concurrency:
+  group: process-pending
+  cancel-in-progress: false
+
 jobs:
   process:
     runs-on: ubuntu-latest
