@@ -10,6 +10,19 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getPendingCheckInOuts, markCheckInOutProcessed } from "../lib/db";
 import { processCheckInOut } from "../lib/checkinout";
+import { createHash, timingSafeEqual } from "node:crypto";
+
+// Fails closed: an unset or empty CRON_SECRET rejects every request.
+function isAuthorizedCron(
+  header: string | string[] | undefined,
+  expected: string | undefined
+): boolean {
+  if (typeof expected !== "string" || expected.length === 0) return false;
+  if (typeof header !== "string" || header.length === 0) return false;
+  const a = createHash("sha256").update(header).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b);
+}
 
 export default async function handler(
   req: VercelRequest,
@@ -20,9 +33,7 @@ export default async function handler(
     return;
   }
 
-  // Simple secret to prevent unauthorized calls
-  const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) {
+  if (!isAuthorizedCron(req.headers["x-cron-secret"], process.env.CRON_SECRET)) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
