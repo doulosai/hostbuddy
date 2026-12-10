@@ -199,34 +199,103 @@ async function ensurePendingTable(): Promise<void> {
   // Add columns if they don't exist (for existing tables)
   try { await db`ALTER TABLE pending_checkinout ADD COLUMN IF NOT EXISTS requested_time TEXT`; } catch {}
   try { await db`ALTER TABLE pending_checkinout ADD COLUMN IF NOT EXISTS fee INTEGER DEFAULT 0`; } catch {}
+  try { await db`ALTER TABLE pending_checkinout ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ`; } catch {}
 }
 
-export async function savePendingCheckInOut(record: import("./types").PendingCheckInOut): Promise<void> {
+/** Most queued (pending or in-flight) check-in/out rows allowed at once. */
+export const MAX_PENDING_CHECKINOUT_BACKLOG = 50;
+/** Most due rows one scheduler run claims. */
+export const PENDING_CHECKINOUT_BATCH_SIZE = 8;
+/** A claimed row whose run died is offered again after this long. */
+const STALE_CLAIM_MINUTES = 15;
+const ENQUEUE_LOCK_KEY = 728461903;
+
+export class PendingBacklogFullError extends Error {
+  constructor() {
+    super("Check-in/out backlog is full");
+    this.name = "PendingBacklogFullError";
+  }
+}
+
+/**
+ * Insert all records or none. The count and the insert run under one
+ * transaction-scoped advisory lock so concurrent posts cannot both pass the cap.
+ */
+export async function savePendingCheckInOuts(records: import("./types").PendingCheckInOut[]): Promise<void> {
+  if (records.length === 0) return;
+  if (records.length > MAX_PENDING_CHECKINOUT_BACKLOG) throw new PendingBacklogFullError();
   await ensurePendingTable();
   const db = sql();
-  await db`
+
+  const params: unknown[] = [];
+  const tuples = records.map((record) => {
+    const values = [
+      record.id, record.created_at, record.process_after, record.status,
+      record.type, record.reservation_id, record.property_id,
+      record.property_alias, record.guest_name, record.guest_first_name,
+      record.action_item,
+    ];
+    const start = params.length;
+    params.push(...values);
+    const p = (i: number) => `$${start + i + 1}`;
+    return `(${p(0)}::text, ${p(1)}::timestamptz, ${p(2)}::timestamptz, ${p(3)}::text, ${p(4)}::text, ` +
+      `${p(5)}::text, ${p(6)}::text, ${p(7)}::text, ${p(8)}::text, ${p(9)}::text, ${p(10)}::text)`;
+  });
+  params.push(MAX_PENDING_CHECKINOUT_BACKLOG - records.length);
+  const allowedBefore = `$${params.length}::int`;
+
+  const insert = `
     INSERT INTO pending_checkinout (
       id, created_at, process_after, status, type,
       reservation_id, property_id, property_alias,
       guest_name, guest_first_name, action_item
-    ) VALUES (
-      ${record.id}, ${record.created_at}, ${record.process_after}, ${record.status},
-      ${record.type}, ${record.reservation_id}, ${record.property_id},
-      ${record.property_alias}, ${record.guest_name}, ${record.guest_first_name},
-      ${record.action_item}
     )
+    SELECT v.* FROM (VALUES ${tuples.join(", ")}) AS v(
+      id, created_at, process_after, status, type,
+      reservation_id, property_id, property_alias,
+      guest_name, guest_first_name, action_item
+    )
+    WHERE (
+      SELECT COUNT(*) FROM pending_checkinout WHERE status IN ('pending', 'processing')
+    ) <= ${allowedBefore}
+    RETURNING id
   `;
-  console.log(`[DB] Saved pending check-in/out ${record.id}`);
+
+  const results = await db.transaction([
+    db`SELECT pg_advisory_xact_lock(${ENQUEUE_LOCK_KEY})`,
+    db(insert, params),
+  ]);
+  const inserted = results[1] as unknown[];
+  if (inserted.length !== records.length) throw new PendingBacklogFullError();
+  console.log(`[DB] Saved ${records.length} pending check-in/out request(s)`);
 }
 
-export async function getPendingCheckInOuts(): Promise<import("./types").PendingCheckInOut[]> {
+/**
+ * Atomically claim up to `limit` due rows, oldest first. Claimed rows move to
+ * 'processing', so an overlapping run cannot pick them up again.
+ */
+export async function claimPendingCheckInOuts(
+  limit: number = PENDING_CHECKINOUT_BATCH_SIZE
+): Promise<import("./types").PendingCheckInOut[]> {
   await ensurePendingTable();
   const db = sql();
+  const batch = Math.max(1, Math.min(limit, PENDING_CHECKINOUT_BATCH_SIZE));
   const rows = await db`
-    SELECT * FROM pending_checkinout
-    WHERE status = 'pending'
-    AND process_after <= NOW()
-    ORDER BY created_at ASC
+    WITH due AS (
+      SELECT id FROM pending_checkinout
+      WHERE (status = 'pending' AND process_after <= NOW())
+         OR (status = 'processing' AND claimed_at < NOW() - make_interval(mins => ${STALE_CLAIM_MINUTES}))
+      ORDER BY created_at ASC
+      LIMIT ${batch}
+      FOR UPDATE SKIP LOCKED
+    ), claimed AS (
+      UPDATE pending_checkinout p
+      SET status = 'processing', claimed_at = NOW()
+      FROM due
+      WHERE p.id = due.id
+      RETURNING p.*
+    )
+    SELECT * FROM claimed ORDER BY created_at ASC
   `;
   return rows.map((r: any) => ({
     id: r.id,

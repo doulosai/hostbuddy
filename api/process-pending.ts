@@ -8,7 +8,7 @@
  */
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { getPendingCheckInOuts, markCheckInOutProcessed } from "../lib/db";
+import { claimPendingCheckInOuts, markCheckInOutProcessed } from "../lib/db";
 import { processCheckInOut } from "../lib/checkinout";
 
 export default async function handler(
@@ -28,8 +28,8 @@ export default async function handler(
   }
 
   try {
-    const pending = await getPendingCheckInOuts();
-    console.log(`[ProcessPending] Found ${pending.length} pending check-in/out requests`);
+    const pending = await claimPendingCheckInOuts();
+    console.log(`[ProcessPending] Claimed ${pending.length} pending check-in/out requests`);
 
     let processed = 0;
     let failed = 0;

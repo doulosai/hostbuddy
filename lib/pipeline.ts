@@ -6,9 +6,9 @@ import { getRoutingDecision } from "./claude";
 import { getReservationMessages, getCheckoutDate, getReservationDetails, getPaymentRequestUrl } from "./hospitable";
 import { sendSMS, sendUrgentCallSMS } from "./quo";
 import { createTask } from "./asana";
-import { saveIssue, savePendingCheckInOut } from "./db";
+import { saveIssue, savePendingCheckInOuts } from "./db";
 import { TEAM, PROPERTIES, STR_TASKS_PROJECT_GID, STR_TASKS_JORDAN_SECTION_GID, JORDAN_USER_GID } from "./team";
-import type { HostbuddyActionItem, HostbuddyPayload, PipelineResult } from "./types";
+import type { HostbuddyActionItem, HostbuddyPayload, PendingCheckInOut, PipelineResult } from "./types";
 import { randomUUID } from "crypto";
 
 // Categories that should SMS Ryan/Amanda
@@ -20,8 +20,21 @@ const BUSINESS_PHONE = "+18652811917";
 export async function processWebhook(
   payload: HostbuddyPayload
 ): Promise<PipelineResult[]> {
+  // Check-in/out requests are queued first, all or none, so a post refused by
+  // the backlog cap has no other side effects.
+  const checkInOuts: { actionItem: HostbuddyActionItem; type: "early_checkin" | "late_checkout" }[] = [];
+  for (const actionItem of payload.action_items) {
+    const type = isCheckInOutRequest(actionItem.item);
+    if (type) checkInOuts.push({ actionItem, type });
+  }
+  await queueCheckInOutRequests(checkInOuts);
+
   const results: PipelineResult[] = [];
   for (const actionItem of payload.action_items) {
+    if (isCheckInOutRequest(actionItem.item)) {
+      results.push({ skipped: true, skip_reason: `Check-in/out request queued for delayed processing`, decision: undefined });
+      continue;
+    }
     const result = await processActionItem(actionItem);
     results.push(result);
   }
@@ -32,12 +45,6 @@ async function processActionItem(
   actionItem: HostbuddyActionItem
 ): Promise<PipelineResult> {
   console.log(`[Pipeline] Action item: "${actionItem.item.slice(0, 80)}"`);
-
-  // ── Check-in/out requests: save as pending, GitHub Action processes after delay
-  const isCheckInOut = isCheckInOutRequest(actionItem.item);
-  if (isCheckInOut) {
-    return await handleCheckInOutRequest(actionItem, isCheckInOut);
-  }
 
   // ── Pet fee detection — check before skipping reservation changes
   if (isPetFeeRequest(actionItem.item)) {
@@ -317,35 +324,35 @@ async function handlePetFeeRequest(
   return { skipped: false, skip_reason: undefined, decision: undefined };
 }
 
-/** Save check-in/out request as pending for delayed processing */
-async function handleCheckInOutRequest(
-  actionItem: HostbuddyActionItem,
-  type: "early_checkin" | "late_checkout"
-): Promise<PipelineResult> {
-  console.log(`[Pipeline] Check-in/out request detected: ${type}`);
-
-  const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
-  const firstName = actionItem.guest_name.split(" ")[0];
+/** Save check-in/out requests as pending for delayed processing */
+async function queueCheckInOutRequests(
+  requests: { actionItem: HostbuddyActionItem; type: "early_checkin" | "late_checkout" }[]
+): Promise<void> {
+  if (requests.length === 0) return;
 
   // Process after 7 minutes
   const processAfter = new Date(Date.now() + 7 * 60 * 1000).toISOString();
 
-  await savePendingCheckInOut({
-    id: randomUUID(),
-    created_at: new Date().toISOString(),
-    process_after: processAfter,
-    status: "pending",
-    type,
-    reservation_id: actionItem.reservation_id,
-    property_id: propertyId ?? "unknown",
-    property_alias: actionItem.property_alias,
-    guest_name: actionItem.guest_name,
-    guest_first_name: firstName,
-    action_item: actionItem.item,
+  const records: PendingCheckInOut[] = requests.map(({ actionItem, type }) => {
+    console.log(`[Pipeline] Check-in/out request detected: ${type}`);
+    const propertyId = resolvePropertyId(actionItem.property_alias, actionItem.property_name);
+    return {
+      id: randomUUID(),
+      created_at: new Date().toISOString(),
+      process_after: processAfter,
+      status: "pending",
+      type,
+      reservation_id: actionItem.reservation_id,
+      property_id: propertyId ?? "unknown",
+      property_alias: actionItem.property_alias,
+      guest_name: actionItem.guest_name,
+      guest_first_name: actionItem.guest_name.split(" ")[0],
+      action_item: actionItem.item,
+    };
   });
 
-  console.log(`[Pipeline] Saved pending ${type} for processing after ${processAfter}`);
-  return { skipped: true, skip_reason: `Check-in/out request queued for delayed processing`, decision: undefined };
+  await savePendingCheckInOuts(records);
+  console.log(`[Pipeline] Saved ${records.length} pending check-in/out request(s) for processing after ${processAfter}`);
 }
 
 export function resolvePropertyId(alias: string, name: string): string | null {
