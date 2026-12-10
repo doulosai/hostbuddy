@@ -1,4 +1,15 @@
 import { safeCode } from "./sanitize";
+
+/**
+ * Reservation ids come from webhook payloads and queued rows. Only a plain code
+ * (letters, digits, "-" or "_") may be placed in a Hospitable API path, so a
+ * crafted id cannot point the company token at another path or host.
+ */
+function reservationPath(reservationId: unknown): string {
+  const code = safeCode(reservationId);
+  if (!code) throw new Error("Invalid reservation id");
+  return encodeURIComponent(code);
+}
 /**
  * lib/hospitable.ts
  *
@@ -25,7 +36,7 @@ export async function getReservationMessages(
   console.log(`[Hospitable] Fetching messages for reservation ${reservationId}`);
 
   const res = await fetch(
-    `${HOSPITABLE_API}/reservations/${reservationId}/messages`,
+    `${HOSPITABLE_API}/reservations/${reservationPath(reservationId)}/messages`,
     { headers: hospitableHeaders() }
   );
 
@@ -62,7 +73,7 @@ export async function getCheckoutDate(
 
   try {
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}`,
+      `${HOSPITABLE_API}/reservations/${reservationPath(reservationId)}`,
       { headers: hospitableHeaders() }
     );
 
@@ -122,7 +133,7 @@ export async function getReservationDetails(
 ): Promise<ReservationDetails | null> {
   try {
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}`,
+      `${HOSPITABLE_API}/reservations/${reservationPath(reservationId)}`,
       { headers: hospitableHeaders() }
     );
     if (!res.ok) return null;
@@ -214,7 +225,7 @@ export async function sendGuestMessage(
   try {
     console.log(`[Hospitable] Sending message to reservation ${reservationId}`);
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}/messages`,
+      `${HOSPITABLE_API}/reservations/${reservationPath(reservationId)}/messages`,
       {
         method: "POST",
         headers: {
@@ -247,7 +258,7 @@ export async function updateReservationTime(
     console.log(`[Hospitable] Updating ${type} time to ${newTime} for reservation ${reservationId}`);
     const field = type === "checkin" ? "check_in_time" : "check_out_time";
     const res = await fetch(
-      `${HOSPITABLE_API}/reservations/${reservationId}`,
+      `${HOSPITABLE_API}/reservations/${reservationPath(reservationId)}`,
       {
         method: "PATCH",
         headers: {
