@@ -62,7 +62,7 @@ curl -X POST https://api.openphone.com/v1/messages \
 
 ## HOSTBUDDYAI WEBHOOKS
 
-**No webhook secret** — HostbuddyAI does not send a signature. Do not add signature verification.
+**Webhook secret required** — `/api/hostbuddy-webhook` rejects (401) any request that does not carry either an `x-hostbuddy-signature` header (lowercase hex HMAC-SHA256 of the raw body, keyed by `HOSTBUDDY_WEBHOOK_SECRET`) or a `?token=` query parameter equal to `HOSTBUDDY_WEBHOOK_SECRET`. If HostbuddyAI only lets you set an endpoint URL, configure it as `https://<host>/api/hostbuddy-webhook?token=<HOSTBUDDY_WEBHOOK_SECRET>`.
 
 **Webhook payload shape:**
 ```json
@@ -240,7 +240,7 @@ BLOB_READ_WRITE_TOKEN       Auto-added by Vercel when Blob store is linked
 Use this to fire a fake webhook and test the full pipeline:
 
 ```bash
-curl -X POST https://hostbuddy-two.vercel.app/api/hostbuddy-webhook \
+curl -X POST "https://hostbuddy-two.vercel.app/api/hostbuddy-webhook?token=$HOSTBUDDY_WEBHOOK_SECRET" \
   -H "Content-Type: application/json" \
   -d '{
     "hook_id": "test-001",
@@ -292,4 +292,3 @@ curl -X POST https://hostbuddy-two.vercel.app/api/hostbuddy-webhook \
 - No way to mark issues as "resolved" on the dashboard (only delete)
 - No email notifications (Brevo post-stay campaigns are separate — see main Dwellia context)
 - No WhatsApp integration (decided against — Quo only to keep costs at zero)
-- No webhook secret validation (HostbuddyAI doesn't send one)
