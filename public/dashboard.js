@@ -19,25 +19,44 @@ function categoryColor(cat) {
 
 // ── Data loading ──────────────────────────────────────────────────────────────
 
-// Matches the server's page cap in lib/db.ts; the dashboard shows the newest page only.
+// Matches the server's page cap in lib/db.ts. The dashboard follows nextCursor so a
+// single page of rows cannot cover everything older than it.
 var ISSUE_PAGE_SIZE = 50;
+var MAX_ISSUE_PAGES = 20;
 var MAX_CLUSTERED_ISSUES = 50;
 var MAX_SUMMARY_GROUPS = 10;
 var MAX_SUMMARY_GROUP_ITEMS = 20;
 var MAX_SUMMARY_TEXT_CHARS = 2000;
+var loadGeneration = 0;
+
+function fetchIssuePage(cursor) {
+  var url = '/api/issues?limit=' + ISSUE_PAGE_SIZE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+  return fetch(url).then(function(res) { return res.json(); });
+}
 
 function loadData() {
-  fetch('/api/issues?limit=' + ISSUE_PAGE_SIZE)
-    .then(function(res) { return res.json(); })
-    .then(function(data) {
-      allIssues = (data.issues || []).filter(function(i) {
+  var generation = ++loadGeneration;
+  var loaded = [];
+
+  function loadPage(cursor, pageNumber) {
+    return fetchIssuePage(cursor).then(function(data) {
+      if (generation !== loadGeneration) return;
+      loaded = loaded.concat(data.issues || []);
+      if (data.nextCursor && pageNumber + 1 < MAX_ISSUE_PAGES) {
+        return loadPage(data.nextCursor, pageNumber + 1);
+      }
+      allIssues = loaded.filter(function(i) {
         return !EXCLUDED_CATEGORIES.includes(i.category);
       });
       document.getElementById('lastUpdated').textContent =
         new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) + ' ET';
       render();
-    })
+    });
+  }
+
+  return loadPage(null, 0)
     .catch(function(err) {
+      if (generation !== loadGeneration) return;
       document.getElementById('statsGrid').innerHTML =
         '<div class="loading-state c12">Failed to load: ' + esc(err.message) + '</div>';
     });
