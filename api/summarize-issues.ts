@@ -60,8 +60,7 @@ Respond ONLY with a JSON array of strings, one per group, no explanation, no mar
 
     res.status(200).json({ labels });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error("[Summarize] Error:", msg);
-    res.status(500).json({ error: msg });
+    console.error("[Summarize] Error:", err);
+    res.status(500).json({ error: "Failed to summarize issues" });
   }
 }

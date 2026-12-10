@@ -135,8 +135,9 @@ Classify this issue and route accordingly. Use guest FIRST NAME ONLY in urgent S
   try {
     decision = JSON.parse(cleaned) as Decision;
   } catch {
+    // The reply can quote the guest thread, so it stays in server logs only.
     console.error("[Claude] Failed to parse response:", raw);
-    throw new Error(`Claude returned invalid JSON: ${raw.slice(0, 200)}`);
+    throw new Error("Routing decision could not be parsed");
   }
 
   if (typeof decision.guest_requesting_visit !== "boolean") {
