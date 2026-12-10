@@ -416,6 +416,37 @@ async function handleCheckInOutRequest(
   });
 
   console.log(`[Pipeline] Saved pending ${type} for processing after ${processAfter}`);
+
+  // A stay-time request can share an item with a real problem. This path does not
+  // run the issue router (no texts or tasks change here), so record the item in
+  // the issue log for the dashboard and warn, rather than letting it disappear.
+  if (mentionsPropertyProblem(actionItem.item)) {
+    console.warn(`[Pipeline] Check-in/out item also mentions a property problem — logged for staff review`);
+    try {
+      await saveIssue({
+        id: randomUUID(),
+        timestamp: actionItem.created_at_utc || new Date().toISOString(),
+        property: actionItem.property_alias,
+        property_id: propertyId ?? "unknown",
+        guest_name: actionItem.guest_name,
+        reservation_id: actionItem.reservation_id,
+        category: actionItem.category,
+        action_item: actionItem.item,
+        guest_requested_visit: false,
+        task_type: "none",
+        sms_sent: false,
+        task_created: false,
+        asana_task_id: null,
+        asana_task_url: null,
+        claude_reasoning: "Stay-time request that also mentions a property problem; not routed automatically. Review manually.",
+        conversation_length: 0,
+        notified_contact: null,
+      });
+    } catch (err) {
+      console.error(`[Pipeline] Could not log mixed check-in/out item:`, err);
+    }
+  }
+
   return { skipped: true, skip_reason: `Check-in/out request queued for delayed processing`, decision: undefined };
 }
 
@@ -424,4 +455,10 @@ export function resolvePropertyId(alias: string, name: string): string | null {
   if (combined.includes("delta") || combined.includes("dawn")) return "delta-dawn";
   if (combined.includes("legob") || combined.includes("lego")) return "legobii";
   return null;
+}
+
+const PROPERTY_PROBLEM_WORDS = /\b(leak\w*|gas|smoke|fire|carbon monoxide|co detector|alarm|flood\w*|broken|not working|doesn'?t work|won'?t (?:work|turn)|no (?:hot water|heat|power|water)|mold|mildew|sewage|toilet|clog\w*|spark\w*|electrical|injur\w*|unsafe|danger\w*|pest\w*|bugs?|roach\w*|mice|rats?|dirty|stain\w*)\b/i;
+
+function mentionsPropertyProblem(text: unknown): boolean {
+  return typeof text === "string" && PROPERTY_PROBLEM_WORDS.test(text);
 }
